@@ -208,10 +208,11 @@ td,th {
 <section id="view-apostar" class="view">
 <div class="panel">
 <h2>Palpite de classificação</h2>
-<p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos.</p>
+<p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos. Você pode salvar um palpite incompleto, mas só pontua nas posições preenchidas.</p>
 <div id="betDrivers"></div>
 <button onclick="autoFill()" style="margin-top:14px">✨ Preencher com meu palpite do último GP</button>
-<button class="primary" onclick="saveBet()" style="margin-top:14px">Salvar palpites</button>
+<p id="betWarn" style="color:#f0b429;margin:14px 0 0"></p>
+<button class="primary" id="saveBetBtn" onclick="saveBet()" style="margin-top:10px">Salvar palpites</button>
 <p id="betStatus"></p>
 </div>
 
@@ -826,6 +827,13 @@ o.disabled=!!o.value&&chosen.has(o.value)&&o.value!==s.value;
 const av=document.getElementById('av'+s.dataset.pos);
 if(av)av.innerHTML=avHtml(ds.find(d=>d.id===Number(s.value)));
 });
+const sels=[...betDrivers.querySelectorAll('select')];
+const filled=sels.filter(s=>s.value).length;
+const total=sels.length;
+const open=nextGP()?.status==='open';
+const inc=open&&total>0&&filled<total;
+saveBetBtn.textContent=inc?'Salvar palpites (incompleto)':'Salvar palpites';
+betWarn.textContent=inc?'⚠️ Palpite incompleto: '+filled+' de '+total+' posições. Você só pontua nas posições preenchidas. O recomendado é completar todas para disputar todos os pontos possíveis.':'';
 }
 
 async function saveBet(){
@@ -834,17 +842,22 @@ let g=nextGP();
 if(!g||g.status!=='open')return alert('GP fechado.');
 
 let vals=[...document.querySelectorAll('#betDrivers select')].map(s=>s.value);
+const filledVals=vals.filter(Boolean);
 
-if(vals.some(v=>!v)||new Set(vals).size!==vals.length){
-return alert('Preencha todas as posições sem repetir pilotos.');
+if(!filledVals.length)return alert('Escolha pelo menos um piloto.');
+
+if(new Set(filledVals).size!==filledVals.length){
+return alert('Não é permitido repetir pilotos.');
 }
 
+if(filledVals.length<vals.length&&!confirm('Seu palpite está incompleto ('+filledVals.length+' de '+vals.length+' posições). Você só pontua nas posições preenchidas. Salvar mesmo assim?'))return;
+
 let picks={};
-vals.forEach((v,i)=>{picks[v]=i+1;});
+vals.forEach((v,i)=>{if(v)picks[v]=i+1;});
 
 try{
 await fs.doc('bets/'+g.id+'_'+me).set({gp:g.id,user:me,picks});
-alert('Palpites salvos!');
+alert(filledVals.length<vals.length?'Palpite incompleto salvo. Você pode completar depois, até o fechamento das apostas.':'Palpites salvos!');
 }catch(e){
 alert('Não foi possível salvar. Verifique a conexão.');
 }
