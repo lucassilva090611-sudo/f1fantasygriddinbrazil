@@ -105,6 +105,24 @@ td,th {
   height:22px;
   border-radius:4px;
 }
+
+.flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
+.opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
+.opt small {display:block;color:var(--muted);font-weight:normal}
+.opt.sel {border-color:var(--accent)}
+.opt.win {border-color:var(--good)}
+.opt:disabled {opacity:.85;cursor:default}
+.badge {display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--panel2);margin-right:6px}
+.badge.open {background:#1f6f4a}
+.badge.closed {background:#7a5a12}
+.badge.res {background:#3b3b8a}
+.chk {display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px;color:var(--text)}
+.chk input {width:auto;margin:0}
+.modal {position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:50;padding:14px;overflow:auto}
+.modal .box {background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;max-width:760px;margin:10px auto}
+.cgrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.cgrid button {display:flex;align-items:center;gap:8px;text-align:left;font-weight:normal;font-size:13px}
 @media(max-width:600px) {
   header {flex-direction:column;align-items:flex-start}
 }
@@ -174,6 +192,7 @@ td,th {
 
 <nav>
 <button onclick="showTab('apostar')">Apostar</button>
+<button onclick="showTab('desafios')">Desafios</button>
 <button onclick="showTab('ranking')">Ranking</button>
 <button onclick="showTab('pilotos')">Pilotos</button>
 <button onclick="showTab('campeoes')">Campeões</button>
@@ -195,6 +214,14 @@ td,th {
 <p>22º lugar: 3 pontos.</p>
 <p>As posições intermediárias distribuem os pontos proporcionalmente.</p>
 </div>
+</section>
+
+<section id="view-desafios" class="view hidden">
+<div class="panel">
+<h2>Desafios extras</h2>
+<p class="muted">Responda os desafios abertos. Quem acertar ganha os pontos do desafio.</p>
+</div>
+<div id="challengeList"></div>
 </section>
 
 <section id="view-ranking" class="view hidden">
@@ -305,6 +332,40 @@ td,th {
 <button onclick="saveTeamColors()">Salvar cores</button>
 </div>
 
+<div class="panel modOnly hidden">
+<h2>Criar desafio extra</h2>
+<label>Pergunta / título</label>
+<input id="chTitle" placeholder="Ex.: Quem será o campeão de 2027?">
+<label>Descrição (opcional)</label>
+<input id="chDesc">
+<label>Pontos para quem acertar</label>
+<input id="chPoints" type="number" min="1" value="10">
+<label>Quem entra na disputa?</label>
+<select id="chKind" onchange="chKindChange()">
+<option value="drivers">Somente pilotos</option>
+<option value="teams">Somente equipes</option>
+<option value="both">Pilotos e equipes</option>
+</select>
+<div id="chDriversBox">
+<b>Pilotos na disputa</b>
+<button onclick="chAll('chDrivers',true)">Marcar todos</button>
+<button onclick="chAll('chDrivers',false)">Limpar</button>
+<div id="chDrivers"></div>
+</div>
+<div id="chTeamsBox" class="hidden">
+<b>Equipes na disputa</b>
+<button onclick="chAll('chTeams',true)">Marcar todas</button>
+<button onclick="chAll('chTeams',false)">Limpar</button>
+<div id="chTeams"></div>
+</div>
+<button class="primary" onclick="createChallenge()" style="margin-top:12px">Criar desafio</button>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Gerenciar desafios</h2>
+<div id="chManage"></div>
+</div>
+
 <div class="panel headOnly hidden">
 <h2>📷 Fotos dos pilotos e das equipes</h2>
 <p class="muted">Escolha a imagem na galeria. Ela aparece para todos os usuários.</p>
@@ -330,6 +391,16 @@ td,th {
 
 </section>
 </main>
+</div>
+
+<div id="countryPick" class="modal hidden">
+<div class="box">
+<h2>Escolher país</h2>
+<input id="cpSearch" placeholder="Buscar país (ex.: Brasil)">
+<button onclick="setCountry('')">Remover país</button>
+<button onclick="closeCountry()">Fechar</button>
+<div id="cpGrid" class="cgrid"></div>
+</div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -419,13 +490,13 @@ return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:
 }
 
 /* db = espelho em memória do que está no Firebase */
-let db={users:{},bets:{},photos:{},...defaults()};
+let db={users:{},bets:{},photos:{},challenges:[],answers:{},...defaults()};
 let fs=null;
 let me='';
 let unsubs=[];
 let started=false;
 let loaded={u:false,c:false};
-let draft={},draftGP=null,betSig='',resultSig='',colorSig='',photoSig='';
+let draft={},draftGP=null,betSig='',resultSig='',colorSig='',photoSig='',chAdmSig='',chBuildSig='',cpDriver=null;
 
 /* ============ utilidades ============ */
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -544,8 +615,8 @@ function logout(msg){
 unsubs.forEach(u=>{try{u()}catch(e){}});
 unsubs=[];
 me='';started=false;loaded={u:false,c:false};
-db.users={};db.bets={};
-draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';
+db.users={};db.bets={};db.challenges=[];db.answers={};
+draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';chAdmSig='';chBuildSig='';
 saveSession(null);
 app.classList.add('hidden');
 auth.classList.remove('hidden');
@@ -569,6 +640,15 @@ afterData();
 unsubs.push(fs.collection('photos').onSnapshot(s=>{
 db.photos={};
 s.docs.forEach(d=>db.photos[d.id]=d.data().img);
+afterData();
+},()=>{}));
+unsubs.push(fs.collection('challenges').onSnapshot(s=>{
+db.challenges=s.docs.map(d=>({id:d.id,...d.data()}));
+afterData();
+},()=>{}));
+unsubs.push(fs.collection('answers').where('user','==',me).onSnapshot(s=>{
+db.answers={};
+s.docs.forEach(d=>{const x=d.data();db.answers[x.ch]=x.pick;});
 afterData();
 },()=>{}));
 unsubs.push(fs.collection('bets').where('user','==',me).onSnapshot(s=>{
@@ -650,6 +730,7 @@ renderBets();
 renderRanking();
 renderDrivers();
 renderChampions();
+renderChallenges();
 renderAdmin();
 }
 
@@ -770,6 +851,7 @@ ${p?`<img class="ph" alt="" src="${esc(p)}">`:''}
 <i class="swatch" style="background:${db.colors[d.team]||'#888'}"></i>
 <b>${esc(d.team)}</b>${t?`<img class="tl" alt="" src="${esc(t)}">`:''}
 <p>${esc(d.name)} #${d.number}</p>
+${d.country?`<p class="muted">${flagHtml(d.country)}${esc(cname(d.country))}</p>`:''}
 </div>
 </div>
 </div>`;
@@ -819,7 +901,8 @@ renderResultInputs();
 
 manageDrivers.innerHTML=db.drivers.map(d=>`
 <p>${esc(d.name)} #${d.number} · ${esc(d.team)}
-${d.active?`<button onclick="removeDriver(${d.id})">Remover</button>`:''}
+${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}
+${d.active?`<button onclick="openCountry(${d.id})">País</button> <button onclick="removeDriver(${d.id})">Remover</button>`:''}
 </p>
 `).join('');
 
@@ -834,6 +917,8 @@ teamColors.innerHTML=teams.map(t=>`
 </label>
 `).join('');
 }
+
+renderChallengeAdmin();
 
 promoteUser.innerHTML=Object.entries(db.users)
 .filter(([id])=>id!==HEAD_ID)
@@ -1015,6 +1100,8 @@ const batch=fs.batch();
 batch.delete(fs.doc('users/'+id));
 const bs=await fs.collection('bets').where('user','==',id).get();
 bs.docs.forEach(d=>batch.delete(d.ref));
+const as=await fs.collection('answers').where('user','==',id).get();
+as.docs.forEach(d=>batch.delete(d.ref));
 await batch.commit();
 }catch(e){alert('Erro ao remover.');}
 }
@@ -1123,6 +1210,235 @@ const k=e.target.dataset?.rm;
 if(!k||!isHead())return;
 try{await fs.doc('photos/'+k).delete();}catch(x){alert('Erro ao remover.');}
 });
+
+/* ============ PAÍS DO PILOTO (só moderadores) ============ */
+const ISO='AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+let countryList=null;
+function countries(){
+if(!countryList){
+let dn=null;
+try{dn=new Intl.DisplayNames(['pt-BR'],{type:'region'});}catch(e){}
+countryList=ISO.map(c=>{let n=c;try{n=(dn&&dn.of(c))||c;}catch(e){}return {c,n};})
+.sort((a,b)=>a.n.localeCompare(b.n,'pt-BR'));
+}
+return countryList;
+}
+const cname=c=>countries().find(x=>x.c===c)?.n||c;
+const flagEmoji=c=>[...c.toUpperCase()].map(ch=>String.fromCodePoint(127397+ch.charCodeAt(0))).join('');
+function flagHtml(c){
+if(!c)return '';
+return `<img class="flag" alt="${esc(c)}" data-c="${esc(c)}" src="https://flagcdn.com/w40/${esc(c.toLowerCase())}.png" loading="lazy" onerror="flagFallback(this)">`;
+}
+function flagFallback(img){
+const s=document.createElement('span');
+s.textContent=flagEmoji(img.dataset.c)+' ';
+img.replaceWith(s);
+}
+const norm=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+function openCountry(id){
+if(!canMod())return;
+cpDriver=id;
+cpSearch.value='';
+renderCountryGrid();
+countryPick.classList.remove('hidden');
+}
+function closeCountry(){countryPick.classList.add('hidden');cpDriver=null;}
+function renderCountryGrid(){
+const q=norm(cpSearch.value.trim());
+cpGrid.innerHTML=countries()
+.filter(x=>!q||norm(x.n).includes(q)||x.c.toLowerCase()===q)
+.map(x=>`<button data-c="${x.c}">${flagHtml(x.c)}${esc(x.n)}</button>`).join('')
+||'<p class="muted">Nenhum país encontrado.</p>';
+}
+cpSearch.addEventListener('input',renderCountryGrid);
+cpGrid.addEventListener('click',e=>{
+const b=e.target.closest('button[data-c]');
+if(b)setCountry(b.dataset.c);
+});
+function setCountry(code){
+if(!canMod()||cpDriver==null)return;
+const d=db.drivers.find(x=>x.id===cpDriver);
+if(!d)return;
+if(code)d.country=code;else delete d.country;
+closeCountry();
+persistConfig();
+}
+
+/* ============ DESAFIOS EXTRAS ============ */
+function chKindChange(){
+const k=chKind.value;
+chDriversBox.classList.toggle('hidden',k==='teams');
+chTeamsBox.classList.toggle('hidden',k==='drivers');
+}
+function chAll(box,on){
+document.querySelectorAll('#'+box+' input').forEach(x=>x.checked=on);
+}
+function buildChPickers(){
+const ds=activeDrivers();
+const teams=[...new Set(ds.map(d=>d.team))];
+const sig=JSON.stringify([ds.map(d=>d.id+d.name+d.team),teams]);
+if(sig===chBuildSig)return;
+chBuildSig=sig;
+chDrivers.innerHTML=ds.map(d=>`<label class="chk"><input type="checkbox" value="${d.id}">${esc(d.name)} <span class="muted">${esc(d.team)}</span></label>`).join('');
+chTeams.innerHTML=teams.map(t=>`<label class="chk"><input type="checkbox" value="${esc(t)}">${esc(t)}</label>`).join('');
+}
+
+async function createChallenge(){
+if(!canMod())return;
+const title=chTitle.value.trim(),desc=chDesc.value.trim();
+const points=Number(chPoints.value),kind=chKind.value;
+if(!title)return alert('Escreva a pergunta do desafio.');
+if(!(points>0))return alert('Informe os pontos (maior que zero).');
+const options=[];
+if(kind!=='teams'){
+document.querySelectorAll('#chDrivers input:checked').forEach(x=>{
+const d=db.drivers.find(y=>y.id===Number(x.value));
+if(d)options.push({k:'d_'+d.id,t:'d',label:d.name,team:d.team});
+});
+}
+if(kind!=='drivers'){
+document.querySelectorAll('#chTeams input:checked').forEach(x=>{
+options.push({k:'t_'+slug(x.value),t:'t',label:x.value});
+});
+}
+if(options.length<2)return alert('Escolha pelo menos 2 participantes.');
+try{
+await fs.collection('challenges').doc().set({title,desc,kind,points,options,status:'open',winners:[],created:Date.now()});
+chTitle.value='';chDesc.value='';
+chAll('chDrivers',false);chAll('chTeams',false);
+alert('Desafio criado!');
+}catch(e){alert('Erro ao criar o desafio.');}
+}
+
+function renderChallengeAdmin(){
+if(!canMod())return;
+buildChPickers();
+const sig=JSON.stringify(db.challenges.map(c=>[c.id,c.status,c.winners,c.title]));
+if(sig===chAdmSig)return;
+chAdmSig=sig;
+const list=[...db.challenges].sort((a,b)=>(b.created||0)-(a.created||0));
+chManage.innerHTML=list.length?list.map(c=>{
+const st=c.status==='open'?['open','Aberto']:c.status==='closed'?['closed','Encerrado']:['res','Resolvido'];
+const w=c.winners||[];
+return `
+<div class="statbox" style="margin-bottom:12px">
+<span class="badge ${st[0]}">${st[1]}</span><span class="badge">${c.points} pts</span>
+<h3>${esc(c.title)}</h3>
+<p class="muted">Marque a(s) opção(ões) correta(s) e salve para distribuir os pontos:</p>
+${c.options.map(o=>`<label class="chk"><input type="checkbox" data-win="${c.id}" value="${esc(o.k)}" ${w.includes(o.k)?'checked':''}>${esc(o.label)}</label>`).join('')}
+<button class="primary" onclick="resolveChallenge('${c.id}')">${c.status==='resolved'?'Corrigir resultado':'Salvar resultado e pontuar'}</button>
+${c.status==='open'?`<button onclick="setChStatus('${c.id}','closed')">Encerrar respostas</button>`:''}
+${c.status==='closed'?`<button onclick="setChStatus('${c.id}','open')">Reabrir respostas</button>`:''}
+<button onclick="deleteChallenge('${c.id}')">Excluir</button>
+</div>`;
+}).join(''):'<p class="muted">Nenhum desafio criado ainda.</p>';
+}
+
+async function setChStatus(id,status){
+if(!canMod())return;
+try{await fs.doc('challenges/'+id).update({status});}
+catch(e){alert('Erro ao atualizar.');}
+}
+
+async function resolveChallenge(id){
+if(!canMod())return;
+const c=db.challenges.find(x=>x.id===id);
+if(!c)return;
+const winners=[...document.querySelectorAll('[data-win="'+id+'"]:checked')].map(x=>x.value);
+if(!winners.length)return alert('Marque ao menos uma opção correta.');
+if(c.status==='resolved'&&!confirm('Este desafio já foi resolvido. Corrigir e recalcular os pontos?'))return;
+try{
+const snap=await fs.collection('answers').where('ch','==',id).get();
+const batch=fs.batch();
+snap.docs.forEach(doc=>{
+const a=doc.data();
+const u=db.users[a.user];
+if(!u)return;
+const pts=winners.includes(a.pick)?c.points:0;
+const diff=pts-(u.chPoints?.[id]||0);
+batch.set(fs.doc('users/'+a.user),{total:inc(diff),cycle:inc(diff),chPoints:{[id]:pts}},{merge:true});
+});
+batch.update(fs.doc('challenges/'+id),{status:'resolved',winners});
+await batch.commit();
+alert('Resultado salvo e pontos distribuídos!');
+}catch(e){alert('Erro ao salvar o resultado.');}
+}
+
+async function deleteChallenge(id){
+if(!canMod())return;
+const c=db.challenges.find(x=>x.id===id);
+if(!c)return;
+if(!confirm('Excluir este desafio? Os pontos já distribuídos por ele serão removidos.'))return;
+try{
+const batch=fs.batch();
+for(const [uid,u] of Object.entries(db.users)){
+const p=u.chPoints?.[id];
+if(p)batch.set(fs.doc('users/'+uid),{total:inc(-p),cycle:inc(-p),chPoints:{[id]:firebase.firestore.FieldValue.delete()}},{merge:true});
+}
+const snap=await fs.collection('answers').where('ch','==',id).get();
+snap.docs.forEach(d=>batch.delete(d.ref));
+batch.delete(fs.doc('challenges/'+id));
+await batch.commit();
+}catch(e){alert('Erro ao excluir.');}
+}
+
+function optAv(o){
+if(o.t==='d'){
+return avHtml(db.drivers.find(x=>x.id===Number(o.k.slice(2))));
+}
+const lg=db.photos[o.k];
+return lg?`<img style="object-fit:contain" alt="" src="${esc(lg)}">`:`<i class="swatch" style="background:${db.colors[o.label]||'#888'}"></i>`;
+}
+function optSub(o){
+if(o.t==='d'){
+const d=db.drivers.find(x=>x.id===Number(o.k.slice(2)));
+return esc(o.team||'')+(d?.country?' · '+flagHtml(d.country):'');
+}
+return 'Equipe';
+}
+
+function renderChallenges(){
+const list=[...db.challenges].sort((a,b)=>(b.created||0)-(a.created||0));
+challengeList.innerHTML=list.length?list.map(c=>{
+const my=db.answers[c.id];
+const w=c.winners||[];
+const open=c.status==='open';
+const st=open?['open','Aberto']:c.status==='closed'?['closed','Encerrado']:['res','Resolvido'];
+let msg='';
+if(open)msg=my?'Sua resposta está salva. Você pode mudar até o encerramento.':'Toque em uma opção para responder.';
+else if(c.status==='closed')msg=my?'Respostas encerradas. Aguardando o resultado.':'Respostas encerradas. Você não respondeu.';
+else msg=my?(w.includes(my)?`🎉 Você acertou! +${c.points} pontos`:'Não foi dessa vez.'):'Você não respondeu.';
+return `
+<div class="panel">
+<span class="badge ${st[0]}">${st[1]}</span><span class="badge">${c.points} pts</span>
+<h3>${esc(c.title)}</h3>
+${c.desc?`<p class="muted">${esc(c.desc)}</p>`:''}
+<div class="opts">
+${c.options.map(o=>`
+<button class="opt ${my===o.k?'sel':''} ${c.status==='resolved'&&w.includes(o.k)?'win':''}" data-ch="${c.id}" data-k="${esc(o.k)}" ${open?'':'disabled'}>
+<span class="av">${optAv(o)}</span>
+<span>${esc(o.label)}<small>${optSub(o)}</small></span>
+</button>`).join('')}
+</div>
+<p>${msg}</p>
+</div>`;
+}).join(''):'<div class="panel"><p class="muted">Nenhum desafio por enquanto.</p></div>';
+}
+
+challengeList.addEventListener('click',e=>{
+const b=e.target.closest('.opt');
+if(!b||b.disabled)return;
+answerChallenge(b.dataset.ch,b.dataset.k);
+});
+
+async function answerChallenge(id,k){
+const c=db.challenges.find(x=>x.id===id);
+if(!c||c.status!=='open')return;
+try{
+await fs.doc('answers/'+id+'_'+me).set({ch:id,user:me,pick:k});
+}catch(e){alert('Não foi possível salvar sua resposta.');}
+}
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
