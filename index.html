@@ -885,7 +885,7 @@ alert('Não foi possível salvar. Verifique a conexão.');
 function renderRanking(){
 const ZI=zones();
 ZN=ZI.z;
-zoneLegend.innerHTML=ZI.on?'<i class="dot up"></i>zona de subida ('+ZI.up+') · <i class="dot down"></i>zona de queda ('+ZI.down+')':'';
+zoneLegend.innerHTML=(ZI.up||ZI.down)?'<i class="dot up"></i>zona de subida ('+ZI.up+') · <i class="dot down"></i>zona de queda ('+ZI.down+')'+(ZI.noPts?'<br><small>Ainda sem pontos no ciclo: as zonas seguem o total acumulado e mudam a cada corrida.</small>':''):'';
 let users=Object.values(db.users);
 let sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
 
@@ -1782,13 +1782,11 @@ const A=users.filter(u=>u.division==='A').sort(sort);
 const B=users.filter(u=>u.division==='B').sort(sort);
 const up=Math.max(0,Math.min(db.promoteN??4,B.length));
 const down=Math.max(0,Math.min(db.relegateN??4,A.length));
-const on=users.some(u=>u.cycle>0);
+const noPts=!users.some(u=>u.cycle>0);
 const z={};
-if(on){
 B.slice(0,up).forEach(u=>{z[u.name]='up';});
 (down>0?A.slice(-down):[]).forEach(u=>{z[u.name]='down';});
-}
-return {z,up,down,on};
+return {z,up,down,noPts};
 }
 function dot(u){
 const k=ZN[u.name];
