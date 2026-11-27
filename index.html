@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRID FANTASY F1</title>
+<style>
+:root {
+  --bg:#090d16;
+  --panel:#121a29;
+  --panel2:#1a2639;
+  --text:#eef3fb;
+  --muted:#9eacc0;
+  --accent:#e10600;
+  --line:#29364b;
+  --good:#37c98b;
+}
+* {box-sizing:border-box}
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:15px/1.5 system-ui,Arial;
+}
+header {
+  padding:20px;
+  border-bottom:1px solid var(--line);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.brand {font-weight:900;font-size:22px}
+.brand span {color:var(--accent)}
+main {max-width:1180px;margin:25px auto;padding:0 18px}
+nav {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+button {
+  border:0;
+  border-radius:9px;
+  padding:10px 14px;
+  background:var(--panel2);
+  color:white;
+  font-weight:bold;
+  cursor:pointer;
+}
+button.primary {background:var(--accent)}
+.panel {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:15px;
+  padding:20px;
+  margin-bottom:16px;
+}
+input,select {
+  width:100%;
+  padding:11px;
+  background:#0b1220;
+  color:white;
+  border:1px solid var(--line);
+  border-radius:8px;
+  margin:5px 0 12px;
+}
+label {font-size:13px;color:var(--muted)}
+.grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:12px;
+}
+.hidden {display:none!important}
+.muted {color:var(--muted)}
+table {width:100%;border-collapse:collapse}
+td,th {
+  padding:10px;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+}
+.driver-row {
+  display:grid;
+  grid-template-columns:1fr 100px;
+  gap:10px;
+  align-items:center;
+  padding:8px 0;
+  border-bottom:1px solid var(--line);
+}
+.bet-row {grid-template-columns:46px 44px 1fr}
+.bet-row select {margin:0}
+.av {
+  display:flex;align-items:center;justify-content:center;
+  width:40px;height:40px;border-radius:50%;
+  background:#0b1220;overflow:hidden;border:1px solid var(--line);
+}
+.av img {width:100%;height:100%;object-fit:cover}
+.ph {width:64px;height:64px;border-radius:12px;object-fit:cover;background:#0b1220;flex:none}
+.tl {height:22px;max-width:60px;object-fit:contain;vertical-align:middle;margin-left:6px}
+.prow {display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.prow input {width:auto;flex:1;min-width:150px;margin:0}
+.statbox {
+  background:#0c1422;
+  padding:14px;
+  border-radius:10px;
+}
+.stat {font-size:27px;font-weight:900}
+.swatch {
+  display:inline-block;
+  width:9px;
+  height:22px;
+  border-radius:4px;
+}
+@media(max-width:600px) {
+  header {flex-direction:column;align-items:flex-start}
+}
+</style>
+</head>
+<body>
+
+<div id="auth" class="panel" style="max-width:450px;margin:9vh auto">
+<h1>GRID<span style="color:red">FANTASY</span> F1</h1>
+<p class="muted">Seu campeonato. Sua estratégia.</p>
+
+<div id="loginBox">
+<h2>Entrar</h2>
+<label>Usuário</label>
+<input id="loginName" placeholder="Seu usuário" autocomplete="username">
+<label>Senha</label>
+<input id="loginPass" type="password" autocomplete="current-password">
+<button class="primary" onclick="login()">Entrar</button>
+<button onclick="toggleRegister()">Criar conta</button>
+</div>
+
+<div id="registerBox" class="hidden">
+<h2>Criar conta</h2>
+<label>Usuário</label>
+<input id="newName" autocomplete="username">
+<label>Senha</label>
+<input id="newPass" type="password" autocomplete="new-password">
+<button class="primary" onclick="register()">Cadastrar</button>
+<button onclick="toggleRegister()">Voltar</button>
+</div>
+
+<p id="authMsg"></p>
+</div>
+
+<div id="app" class="hidden">
+
+<header>
+<div class="brand">GRID<span>FANTASY</span> F1</div>
+<div>
+<span id="who"></span>
+<button onclick="logout()">Sair</button>
+</div>
+</header>
+
+<main>
+
+<section class="panel">
+<p class="muted">PRÓXIMO GRANDE PRÊMIO</p>
+<h1 id="raceTitle">Las Vegas Grand Prix</h1>
+<p id="raceMeta" class="muted"></p>
+
+<div class="grid">
+<div class="statbox">
+<p class="muted">SUA DIVISÃO</p>
+<div id="myDivision" class="stat">B</div>
+</div>
+<div class="statbox">
+<p class="muted">PONTOS NO CICLO</p>
+<div id="myPoints" class="stat">0</div>
+</div>
+<div class="statbox">
+<p class="muted">TÍTULOS</p>
+<div id="myTitles" class="stat">0</div>
+</div>
+</div>
+</section>
+
+<nav>
+<button onclick="showTab('apostar')">Apostar</button>
+<button onclick="showTab('ranking')">Ranking</button>
+<button onclick="showTab('pilotos')">Pilotos</button>
+<button onclick="showTab('campeoes')">Campeões</button>
+<button id="adminTab" class="hidden" onclick="showTab('admin')">Administração</button>
+</nav>
+
+<section id="view-apostar" class="view">
+<div class="panel">
+<h2>Palpite de classificação</h2>
+<p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos.</p>
+<div id="betDrivers"></div>
+<button class="primary" onclick="saveBet()" style="margin-top:14px">Salvar palpites</button>
+<p id="betStatus"></p>
+</div>
+
+<div class="panel">
+<h2>Pontuação</h2>
+<p>1º lugar: 30 pontos.</p>
+<p>22º lugar: 3 pontos.</p>
+<p>As posições intermediárias distribuem os pontos proporcionalmente.</p>
+</div>
+</section>
+
+<section id="view-ranking" class="view hidden">
+<div class="panel">
+<h2>Ranking geral</h2>
+<div style="overflow:auto">
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Usuário</th>
+<th>Divisão</th>
+<th>Ciclo</th>
+<th>Total</th>
+</tr>
+</thead>
+<tbody id="rankingRows"></tbody>
+</table>
+</div>
+</div>
+
+<div class="panel">
+<div class="grid">
+<div>
+<h2>Série A</h2>
+<div id="rankA"></div>
+</div>
+<div>
+<h2>Série B</h2>
+<div id="rankB"></div>
+</div>
+</div>
+</div>
+</section>
+
+<section id="view-pilotos" class="view hidden">
+<div class="panel">
+<h2>Grid de pilotos</h2>
+<div id="driverList" class="grid"></div>
+</div>
+</section>
+
+<section id="view-campeoes" class="view hidden">
+<div class="panel">
+<h2>🏆 Sala dos campeões</h2>
+<div class="grid">
+<div>
+<h3>Campeões da Série A</h3>
+<div id="champA"></div>
+</div>
+<div>
+<h3>Campeões da Série B</h3>
+<div id="champB"></div>
+</div>
+</div>
+</div>
+</section>
+
+<section id="view-admin" class="view hidden">
+
+<div class="panel">
+<h2>Painel administrativo</h2>
+<p id="roleLabel"></p>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Adicionar Grande Prêmio</h2>
+<label>Nome do GP</label>
+<input id="gpName">
+<label>Circuito</label>
+<input id="gpCircuit">
+<label>Data</label>
+<input id="gpDate" type="date">
+<button class="primary" onclick="addGP()">Adicionar GP</button>
+<div id="gpList"></div>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Registrar resultado oficial</h2>
+<select id="resultGP" onchange="renderResultInputs()"></select>
+<div id="resultInputs"></div>
+<button class="primary" onclick="saveResult()">Salvar resultado</button>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Encerrar ciclo de três GPs</h2>
+<button class="primary" onclick="closeCycle()">Encerrar ciclo</button>
+<p id="cycleStatus"></p>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Adicionar piloto</h2>
+<label>Nome</label>
+<input id="driverName">
+<label>Número</label>
+<input id="driverNumber" type="number">
+<label>Equipe</label>
+<input id="driverTeam">
+<label>Cor</label>
+<input id="driverColor" type="color">
+<button onclick="addDriver()">Adicionar piloto</button>
+<div id="manageDrivers"></div>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Cores das equipes</h2>
+<div id="teamColors"></div>
+<button onclick="saveTeamColors()">Salvar cores</button>
+</div>
+
+<div class="panel headOnly hidden">
+<h2>📷 Fotos dos pilotos e das equipes</h2>
+<p class="muted">Escolha a imagem na galeria. Ela aparece para todos os usuários.</p>
+<div id="photoAdmin"></div>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Gerenciar permissões</h2>
+<select id="promoteUser"></select>
+<select id="promoteRole">
+<option value="user">Usuário</option>
+<option value="admin">Admin</option>
+<option value="moderator">Moderador</option>
+<option value="head">Moderador-chefe</option>
+</select>
+<button onclick="setRole()">Alterar permissão</button>
+</div>
+
+<div class="panel">
+<h2>Usuários</h2>
+<div id="manageUsers"></div>
+</div>
+
+</section>
+</main>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ============ CONFIGURAÇÃO DO FIREBASE (cole a sua aqui) ============ */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyB1kGkPOR9ESeRjrfUMX0R1zYU3Sy9MV9o",
+  authDomain: "f1fantasygrid.firebaseapp.com",
+  projectId: "f1fantasygrid",
+  storageBucket: "f1fantasygrid.firebasestorage.app",
+  messagingSenderId: "942594301443",
+  appId: "1:942594301443:web:c7efd6309f7e79b640f836"
+};
+
+/* ============ MODERADOR-CHEFE ============ */
+const HEAD_ID = 'lagds';
+const HEAD_NAME = 'LAGDS';
+const HEAD_HASH = '13b36bae3af378a8d618220cb013b8ea4dfa8b4db1cd5f529e6c25c95f023caa';
+
+const initialDrivers=[
+['George Russell',63,'Mercedes'],
+['Andrea Kimi Antonelli',12,'Mercedes'],
+['Charles Leclerc',16,'Ferrari'],
+['Lewis Hamilton',44,'Ferrari'],
+['Max Verstappen',3,'Red Bull Racing'],
+['Isack Hadjar',6,'Red Bull Racing'],
+['Lando Norris',1,'McLaren'],
+['Oscar Piastri',81,'McLaren'],
+['Liam Lawson',30,'Racing Bulls'],
+['Arvid Lindblad',41,'Racing Bulls'],
+['Pierre Gasly',10,'Alpine'],
+['Franco Colapinto',43,'Alpine'],
+['Oliver Bearman',87,'Haas'],
+['Rafael Câmara',51,'Haas'],
+['Nico Hülkenberg',27,'Audi'],
+['Gabriel Bortoleto',5,'Audi'],
+['Alexander Albon',23,'Williams'],
+['Carlos Sainz Jr.',55,'Williams'],
+['Fernando Alonso',14,'Aston Martin'],
+['Lance Stroll',18,'Aston Martin'],
+['Sergio Pérez',11,'Cadillac'],
+['Valtteri Bottas',77,'Cadillac']
+];
+
+const palette={
+'Mercedes':'#00d2be',
+'Ferrari':'#dc0000',
+'Red Bull Racing':'#1e41ff',
+'McLaren':'#ff8700',
+'Racing Bulls':'#6692ff',
+'Alpine':'#0090ff',
+'Haas':'#b6babd',
+'Audi':'#bb0000',
+'Williams':'#005aff',
+'Aston Martin':'#00665e',
+'Cadillac':'#c7a45c'
+};
+
+function defaults(){
+return {
+drivers:initialDrivers.map((d,i)=>({
+id:i+1,
+name:d[0],
+number:d[1],
+team:d[2],
+active:true
+})),
+colors:{...palette},
+gps:[{
+id:1,
+name:'Las Vegas Grand Prix',
+circuit:'Las Vegas Strip Circuit',
+date:'2026-11-22',
+status:'open',
+result:null
+}],
+cycleGPs:[],
+cycleNo:1,
+champions:{A:[],B:[]},
+nextDriverId:23
+};
+}
+
+function newUser(name,hash,role){
+return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:[],gpPoints:{}};
+}
+
+/* db = espelho em memória do que está no Firebase */
+let db={users:{},bets:{},photos:{},...defaults()};
+let fs=null;
+let me='';
+let unsubs=[];
+let started=false;
+let loaded={u:false,c:false};
+let draft={},draftGP=null,betSig='',resultSig='',colorSig='',photoSig='';
+
+/* ============ utilidades ============ */
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inc=n=>firebase.firestore.FieldValue.increment(n);
+const slug=t=>String(t).toLowerCase().replace(/[^a-z0-9]+/g,'_');
+async function hashPw(n,p){
+const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(n.toUpperCase()+':'+p));
+return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function shrink(file,max,type){
+return new Promise((res,rej)=>{
+const im=new Image(),u=URL.createObjectURL(file);
+im.onload=()=>{
+const k=Math.min(1,max/Math.max(im.width,im.height));
+const c=document.createElement('canvas');
+c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+const g=c.getContext('2d');
+if(type==='jpeg'){g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);}
+g.drawImage(im,0,0,c.width,c.height);
+URL.revokeObjectURL(u);
+res(c.toDataURL('image/'+type,0.8));
+};
+im.onerror=rej;im.src=u;
+});
+}
+function saveSession(o){try{o?sessionStorage.setItem('gf_sess',JSON.stringify(o)):sessionStorage.removeItem('gf_sess');}catch(e){}}
+function loadSession(){try{return JSON.parse(sessionStorage.getItem('gf_sess'));}catch(e){return null;}}
+
+function user(){return db.users[me]}
+function role(){return user()?.role||'user'}
+function canMod(){
+return ['moderator','head'].includes(role());
+}
+function isHead(){return me===HEAD_ID&&role()==='head'}
+
+/* ============ gravação da configuração ============ */
+function configData(){
+return {
+drivers:db.drivers,
+colors:db.colors,
+gps:db.gps,
+cycleGPs:db.cycleGPs,
+cycleNo:db.cycleNo,
+champions:db.champions,
+nextDriverId:db.nextDriverId
+};
+}
+async function persistConfig(){
+try{await fs.doc('config/main').set(configData());}
+catch(e){alert('Não foi possível salvar. Verifique a conexão.');}
+}
+
+/* ============ login / cadastro ============ */
+function toggleRegister(){
+loginBox.classList.toggle('hidden');
+registerBox.classList.toggle('hidden');
+authMsg.textContent='';
+}
+
+async function login(){
+if(!fs){authMsg.textContent='Banco de dados não configurado.';return;}
+const n=loginName.value.trim(),p=loginPass.value;
+if(!n||!p){authMsg.textContent='Informe usuário e senha.';return;}
+const id=n.toLowerCase();
+try{
+const h=await hashPw(n,p);
+if(id===HEAD_ID){
+if(h!==HEAD_HASH){authMsg.textContent='Usuário ou senha incorretos.';return;}
+const ref=fs.doc('users/'+id);
+const d=await ref.get();
+if(!d.exists)await ref.set(newUser(HEAD_NAME,h,'head'));
+else if(d.data().role!=='head')await ref.update({role:'head'});
+}else{
+const d=await fs.doc('users/'+id).get();
+if(!d.exists||d.data().hash!==h){authMsg.textContent='Usuário ou senha incorretos.';return;}
+}
+enter(id,h);
+}catch(e){authMsg.textContent='Erro de conexão. Tente novamente.';}
+}
+
+async function register(){
+if(!fs)return alert('Banco de dados não configurado.');
+const n=newName.value.trim(),p=newPass.value;
+if(!/^[a-zA-Z0-9_]{3,20}$/.test(n)||p.length<6){
+return alert('Usuário inválido ou senha muito curta.');
+}
+const id=n.toLowerCase();
+if(id===HEAD_ID)return alert('Esse usuário é reservado.');
+try{
+const ref=fs.doc('users/'+id);
+if((await ref.get()).exists)return alert('Usuário já existe.');
+const h=await hashPw(n,p);
+await ref.set(newUser(n,h,'user'));
+enter(id,h);
+}catch(e){alert('Erro de conexão. Tente novamente.');}
+}
+
+function enter(id,h){
+me=id;
+saveSession({id,h});
+authMsg.textContent='Carregando…';
+listen();
+}
+
+async function autoLogin(){
+const s=loadSession();
+if(!s)return;
+try{
+const d=await fs.doc('users/'+s.id).get();
+if(d.exists&&d.data().hash===s.h)enter(s.id,s.h);
+else saveSession(null);
+}catch(e){}
+}
+
+function logout(msg){
+unsubs.forEach(u=>{try{u()}catch(e){}});
+unsubs=[];
+me='';started=false;loaded={u:false,c:false};
+db.users={};db.bets={};
+draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';
+saveSession(null);
+app.classList.add('hidden');
+auth.classList.remove('hidden');
+authMsg.textContent=typeof msg==='string'?msg:'';
+}
+
+/* ============ dados em tempo real ============ */
+function listen(){
+const fail=()=>{authMsg.textContent='Erro ao carregar os dados.';};
+unsubs.push(fs.collection('users').onSnapshot(s=>{
+db.users={};
+s.docs.forEach(d=>db.users[d.id]=d.data());
+loaded.u=true;afterData();
+},fail));
+unsubs.push(fs.doc('config/main').onSnapshot(d=>{
+Object.assign(db,defaults(),d.exists?d.data():{});
+loaded.c=true;
+if(!d.exists&&me===HEAD_ID)persistConfig();
+afterData();
+},fail));
+unsubs.push(fs.collection('photos').onSnapshot(s=>{
+db.photos={};
+s.docs.forEach(d=>db.photos[d.id]=d.data().img);
+afterData();
+},()=>{}));
+unsubs.push(fs.collection('bets').where('user','==',me).onSnapshot(s=>{
+db.bets={};
+s.docs.forEach(d=>{const x=d.data();(db.bets[x.gp]??={})[me]=x.picks;});
+afterData();
+},()=>{}));
+}
+
+function afterData(){
+if(!me)return;
+if(!started){
+if(!(loaded.u&&loaded.c))return;
+if(!db.users[me])return logout('Conta não encontrada.');
+started=true;start();
+return;
+}
+if(!db.users[me])return logout('Sua conta foi removida.');
+applyRole();
+renderAll();
+}
+
+function showTab(tab){
+document.querySelectorAll('.view').forEach(x=>x.classList.add('hidden'));
+document.getElementById('view-'+tab).classList.remove('hidden');
+}
+
+function applyRole(){
+who.textContent=user().name+' · '+role();
+adminTab.classList.toggle('hidden',role()==='user');
+document.querySelectorAll('.modOnly').forEach(x=>{
+x.classList.toggle('hidden',!canMod());
+});
+document.querySelectorAll('.headOnly').forEach(x=>{
+x.classList.toggle('hidden',!isHead());
+});
+roleLabel.textContent='Nível: '+role();
+}
+
+function start(){
+auth.classList.add('hidden');
+app.classList.remove('hidden');
+applyRole();
+renderAll();
+}
+
+function activeDrivers(){
+return db.drivers.filter(d=>d.active);
+}
+
+function nextGP(){
+return db.gps.find(g=>g.status==='open')||db.gps[db.gps.length-1];
+}
+
+function formatDate(s){
+return s?new Date(s+'T12:00:00').toLocaleDateString('pt-BR'):'A definir';
+}
+
+function driverPhoto(d){return db.photos['d_'+d.id]||''}
+function teamLogo(t){return db.photos['t_'+slug(t)]||''}
+function avHtml(d){
+if(!d)return '';
+const p=driverPhoto(d);
+return p?`<img alt="" src="${esc(p)}">`:`<i class="swatch" style="background:${db.colors[d.team]||'#888'}"></i>`;
+}
+
+function renderAll(){
+if(!user())return;
+let g=nextGP();
+
+raceTitle.textContent=g?.name||'Aguardando GP';
+raceMeta.textContent=g?g.circuit+' · '+formatDate(g.date):'';
+
+myDivision.textContent='Série '+user().division;
+myPoints.textContent=user().cycle;
+myTitles.textContent=user().titlesA+user().titlesB;
+
+renderBets();
+renderRanking();
+renderDrivers();
+renderChampions();
+renderAdmin();
+}
+
+/* ============ APOSTAR: posições -> escolher piloto ============ */
+function renderBets(){
+let g=nextGP();
+if(!g)return;
+
+const ds=activeDrivers();
+const old=db.bets[g.id]?.[me];
+
+if(draftGP!==g.id){draftGP=g.id;draft={};betSig='';}
+
+const sig=g.id+'|'+g.status+'|'+ds.map(d=>d.id+':'+d.name+':'+d.number).join(',');
+if(sig!==betSig){
+betSig=sig;
+const closed=g.status!=='open';
+betDrivers.innerHTML=ds.map((_,i)=>{
+const pos=i+1;
+return `
+<div class="driver-row bet-row">
+<b>${pos}º</b>
+<span class="av" id="av${pos}"></span>
+<select data-pos="${pos}" ${closed?'disabled':''}>
+<option value="">Escolher piloto</option>
+${ds.map(d=>`<option value="${d.id}">${esc(d.name)} · #${d.number}</option>`).join('')}
+</select>
+</div>`;
+}).join('');
+betDrivers.querySelectorAll('select').forEach(s=>{
+s.onchange=()=>{
+draft[s.dataset.pos]=s.value?Number(s.value):undefined;
+draft.touched=true;
+refreshBet();
+};
+});
+}
+
+/* palpite salvo (ainda não mexido) vira o rascunho */
+if(!draft.touched){
+draft={};
+if(old)for(const [dr,pos] of Object.entries(old))draft[pos]=Number(dr);
+}
+refreshBet();
+}
+
+function refreshBet(){
+const ds=activeDrivers();
+const chosen=new Set(Object.entries(draft).filter(([k,v])=>k!=='touched'&&v).map(([k,v])=>String(v)));
+betDrivers.querySelectorAll('select').forEach(s=>{
+const v=draft[s.dataset.pos];
+s.value=v?String(v):'';
+[...s.options].forEach(o=>{
+o.disabled=!!o.value&&chosen.has(o.value)&&o.value!==s.value;
+});
+const av=document.getElementById('av'+s.dataset.pos);
+if(av)av.innerHTML=avHtml(ds.find(d=>d.id===Number(s.value)));
+});
+}
+
+async function saveBet(){
+let g=nextGP();
+
+if(!g||g.status!=='open')return alert('GP fechado.');
+
+let vals=[...document.querySelectorAll('#betDrivers select')].map(s=>s.value);
+
+if(vals.some(v=>!v)||new Set(vals).size!==vals.length){
+return alert('Preencha todas as posições sem repetir pilotos.');
+}
+
+let picks={};
+vals.forEach((v,i)=>{picks[v]=i+1;});
+
+try{
+await fs.doc('bets/'+g.id+'_'+me).set({gp:g.id,user:me,picks});
+alert('Palpites salvos!');
+}catch(e){
+alert('Não foi possível salvar. Verifique a conexão.');
+}
+}
+
+/* ============ ranking / pilotos / campeões ============ */
+function renderRanking(){
+let users=Object.values(db.users);
+let sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
+
+let all=[...users].sort(sort);
+
+rankingRows.innerHTML=all.map((u,i)=>`
+<tr>
+<td>${i+1}</td>
+<td>${esc(u.name)}</td>
+<td>Série ${u.division}</td>
+<td>${u.cycle}</td>
+<td>${u.total}</td>
+</tr>
+`).join('');
+
+for(let d of ['A','B']){
+let arr=users.filter(u=>u.division===d).sort(sort);
+
+document.getElementById('rank'+d).innerHTML=
+arr.length?arr.map((u,i)=>`
+<p>${i+1}. <b>${esc(u.name)}</b> — ${u.cycle} pontos</p>
+`).join(''):'Ainda sem participantes.';
+}
+}
+
+function renderDrivers(){
+driverList.innerHTML=activeDrivers().map(d=>{
+const p=driverPhoto(d),t=teamLogo(d.team);
+return `
+<div class="panel">
+<div style="display:flex;gap:12px;align-items:center">
+${p?`<img class="ph" alt="" src="${esc(p)}">`:''}
+<div>
+<i class="swatch" style="background:${db.colors[d.team]||'#888'}"></i>
+<b>${esc(d.team)}</b>${t?`<img class="tl" alt="" src="${esc(t)}">`:''}
+<p>${esc(d.name)} #${d.number}</p>
+</div>
+</div>
+</div>`;
+}).join('');
+}
+
+function renderChampions(){
+for(let d of ['A','B']){
+let counts={};
+
+db.champions[d].forEach(n=>{
+counts[n]=(counts[n]||0)+1;
+});
+
+let arr=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+
+document.getElementById('champ'+d).innerHTML=
+arr.length?arr.map(([n,v],i)=>`
+<p>${i+1}. <b>${esc(n)}</b> — ${v} título(s)</p>
+`).join(''):'Nenhum título registrado.';
+}
+}
+
+/* ============ administração ============ */
+function renderAdmin(){
+if(role()==='user')return;
+
+manageUsers.innerHTML=Object.entries(db.users).map(([id,u])=>`
+<p>${esc(u.name)} — ${u.role} — Série ${u.division}
+${id!==HEAD_ID?`<button onclick="removeUser('${id}')">Remover</button>`:''}
+</p>
+`).join('');
+
+if(!canMod())return;
+
+gpList.innerHTML=db.gps.map(g=>`
+<p>${esc(g.name)} · ${formatDate(g.date)} · ${g.status}</p>
+`).join('');
+
+const keep=resultGP.value;
+resultGP.innerHTML=db.gps.map(g=>`
+<option value="${g.id}">${esc(g.name)}</option>
+`).join('');
+if(keep&&db.gps.some(g=>String(g.id)===keep))resultGP.value=keep;
+
+renderResultInputs();
+
+manageDrivers.innerHTML=db.drivers.map(d=>`
+<p>${esc(d.name)} #${d.number} · ${esc(d.team)}
+${d.active?`<button onclick="removeDriver(${d.id})">Remover</button>`:''}
+</p>
+`).join('');
+
+let teams=[...new Set(db.drivers.map(d=>d.team))];
+
+const cs=JSON.stringify([teams,db.colors]);
+if(cs!==colorSig){
+colorSig=cs;
+teamColors.innerHTML=teams.map(t=>`
+<label>${esc(t)}
+<input type="color" data-team="${esc(t)}" value="${db.colors[t]||'#888888'}">
+</label>
+`).join('');
+}
+
+promoteUser.innerHTML=Object.entries(db.users)
+.filter(([id])=>id!==HEAD_ID)
+.map(([id,u])=>`<option value="${id}">${esc(u.name)}</option>`).join('');
+
+renderPhotoAdmin();
+}
+
+function addGP(){
+let name=gpName.value.trim();
+let circuit=gpCircuit.value.trim();
+let date=gpDate.value;
+
+if(!name||!circuit||!date)return alert('Preencha todos os campos.');
+
+db.gps.push({
+id:Math.max(0,...db.gps.map(g=>g.id))+1,
+name,
+circuit,
+date,
+status:'open',
+result:null
+});
+
+persistConfig();
+gpName.value='';gpCircuit.value='';gpDate.value='';
+}
+
+function renderResultInputs(){
+let id=Number(resultGP.value);
+let g=db.gps.find(x=>x.id===id);
+const ds=activeDrivers();
+const sig=id+'|'+ds.map(d=>d.id).join(',');
+if(sig===resultSig)return;
+resultSig=sig;
+
+resultInputs.innerHTML=ds.map(d=>`
+<div class="driver-row">
+<div>${esc(d.name)} #${d.number}</div>
+<select data-result="${d.id}">
+<option value="">Resultado</option>
+${ds.map((x,j)=>`
+<option value="${j+1}" ${g?.result?.[d.id]===j+1?'selected':''}>${j+1}º</option>
+`).join('')}
+</select>
+</div>
+`).join('');
+}
+
+async function saveResult(){
+let id=Number(resultGP.value);
+let g=db.gps.find(x=>x.id===id);
+
+if(!g)return;
+
+let selects=[...document.querySelectorAll('[data-result]')];
+let vals=selects.map(x=>x.value);
+
+if(vals.some(x=>!x)||new Set(vals).size!==vals.length){
+return alert('Informe todas as posições sem repetir.');
+}
+
+const wasDone=g.status==='completed';
+if(wasDone&&!confirm('Este GP já tem resultado. Corrigir e recalcular os pontos?'))return;
+
+const result=Object.fromEntries(
+selects.map(x=>[x.dataset.result,Number(x.value)])
+);
+
+g.result=result;
+g.status='completed';
+
+if(!wasDone&&!db.cycleGPs.includes(id)){
+db.cycleGPs.push(id);
+}
+
+const n=activeDrivers().length;
+
+try{
+const snap=await fs.collection('bets').where('gp','==',id).get();
+const batch=fs.batch();
+
+snap.docs.forEach(doc=>{
+const b=doc.data();
+const u=db.users[b.user];
+if(!u)return;
+
+let points=0;
+for(let [driver,pos] of Object.entries(result)){
+if(b.picks[driver]===pos){
+points+=Math.round(30-(pos-1)*27/(n-1));
+}
+}
+
+const diff=points-(u.gpPoints?.[id]||0);
+batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),gpPoints:{[id]:points}},{merge:true});
+});
+
+batch.set(fs.doc('config/main'),configData());
+await batch.commit();
+alert('Resultado registrado!');
+}catch(e){
+alert('Erro ao salvar o resultado. Tente novamente.');
+}
+}
+
+async function closeCycle(){
+if(db.cycleGPs.length<3){
+return alert('É necessário registrar três GPs.');
+}
+
+if(!confirm('Encerrar o ciclo?'))return;
+
+const U=Object.fromEntries(Object.entries(db.users).map(([k,v])=>[k,{...v}]));
+const champions={A:[...db.champions.A],B:[...db.champions.B]};
+
+for(let div of ['A','B']){
+let arr=Object.values(U)
+.filter(u=>u.division===div)
+.sort((a,b)=>b.cycle-a.cycle);
+
+if(arr[0]){
+champions[div].push(arr[0].name);
+
+if(div==='A')arr[0].titlesA++;
+else arr[0].titlesB++;
+}
+}
+
+let b=Object.values(U)
+.filter(u=>u.division==='B')
+.sort((a,b)=>b.cycle-a.cycle);
+
+let a=Object.values(U)
+.filter(u=>u.division==='A')
+.sort((a,b)=>b.cycle-a.cycle);
+
+b.slice(0,4).forEach(u=>u.division='A');
+a.slice(-4).forEach(u=>u.division='B');
+
+Object.values(U).forEach(u=>u.cycle=0);
+
+try{
+const batch=fs.batch();
+for(const [id,u] of Object.entries(U)){
+batch.set(fs.doc('users/'+id),{division:u.division,cycle:0,titlesA:u.titlesA,titlesB:u.titlesB},{merge:true});
+}
+db.champions=champions;
+db.cycleGPs=[];
+db.cycleNo++;
+batch.set(fs.doc('config/main'),configData());
+await batch.commit();
+cycleStatus.textContent='Ciclo encerrado!';
+}catch(e){
+alert('Erro ao encerrar o ciclo. Tente novamente.');
+}
+}
+
+async function removeUser(id){
+if(!['admin','moderator','head'].includes(role()))return;
+
+let target=db.users[id];
+if(id===HEAD_ID||!target)return;
+
+if(target.role==='moderator'&&role()!=='head'){
+return alert('Somente o moderador-chefe pode remover moderadores.');
+}
+
+if(target.role==='head')return;
+
+if(target.role==='admin'&&role()==='admin'){
+return alert('Sem permissão.');
+}
+
+if(!confirm('Remover '+target.name+'?'))return;
+
+try{
+const batch=fs.batch();
+batch.delete(fs.doc('users/'+id));
+const bs=await fs.collection('bets').where('user','==',id).get();
+bs.docs.forEach(d=>batch.delete(d.ref));
+await batch.commit();
+}catch(e){alert('Erro ao remover.');}
+}
+
+function addDriver(){
+if(!canMod())return;
+
+let name=driverName.value.trim();
+let number=Number(driverNumber.value);
+let team=driverTeam.value.trim();
+
+if(!name||!team)return alert('Preencha os campos.');
+
+db.drivers.push({
+id:db.nextDriverId++,
+name,
+number,
+team,
+active:true
+});
+
+db.colors[team]=driverColor.value;
+
+persistConfig();
+driverName.value='';driverNumber.value='';driverTeam.value='';
+}
+
+function removeDriver(id){
+if(!canMod())return;
+
+let d=db.drivers.find(x=>x.id===id);
+
+if(d)d.active=false;
+
+persistConfig();
+}
+
+function saveTeamColors(){
+if(!canMod())return;
+
+document.querySelectorAll('[data-team]').forEach(x=>{
+db.colors[x.dataset.team]=x.value;
+});
+
+persistConfig();
+}
+
+async function setRole(){
+if(!['moderator','head'].includes(role()))return;
+
+let id=promoteUser.value;
+let r=promoteRole.value;
+
+if(!id||!db.users[id])return;
+
+if(r==='head'&&role()!=='head'){
+return alert('Somente o moderador-chefe pode conceder esse nível.');
+}
+
+if(r==='moderator'&&role()!=='head'){
+return alert('Somente o moderador-chefe pode adicionar moderadores.');
+}
+
+if(db.users[id].role==='head')return;
+
+try{
+await fs.doc('users/'+id).update({role:r});
+alert('Permissão atualizada!');
+}catch(e){alert('Erro ao atualizar.');}
+}
+
+/* ============ fotos de pilotos e equipes (só LAGDS) ============ */
+function renderPhotoAdmin(){
+if(!isHead())return;
+const ds=activeDrivers();
+const teams=[...new Set(ds.map(d=>d.team))];
+const sig=JSON.stringify([ds.map(d=>d.id+d.name),teams,Object.keys(db.photos)]);
+if(sig===photoSig)return;
+photoSig=sig;
+
+const row=(key,label,img,shape)=>`
+<div class="prow">
+${img?`<img class="ph" style="${shape==='logo'?'object-fit:contain;':''}" alt="" src="${esc(img)}">`:'<div class="ph"></div>'}
+<b style="min-width:150px">${esc(label)}</b>
+<input type="file" accept="image/*" data-k="${key}" data-shape="${shape}">
+${img?`<button data-rm="${key}">Remover</button>`:''}
+</div>`;
+
+photoAdmin.innerHTML=
+'<h3>Equipes (logo)</h3>'+teams.map(t=>row('t_'+slug(t),t,teamLogo(t),'logo')).join('')+
+'<h3 style="margin-top:18px">Pilotos</h3>'+ds.map(d=>row('d_'+d.id,d.name+' #'+d.number,driverPhoto(d),'photo')).join('');
+}
+
+photoAdmin.addEventListener('change',async e=>{
+const inp=e.target;
+if(!inp.dataset.k||!isHead())return;
+const f=inp.files[0];
+if(!f)return;
+try{
+const img=await shrink(f,inp.dataset.shape==='logo'?240:320,inp.dataset.shape==='logo'?'png':'jpeg');
+await fs.doc('photos/'+inp.dataset.k).set({img});
+}catch(x){alert('Não foi possível enviar a imagem.');}
+});
+photoAdmin.addEventListener('click',async e=>{
+const k=e.target.dataset?.rm;
+if(!k||!isHead())return;
+try{await fs.doc('photos/'+k).delete();}catch(x){alert('Erro ao remover.');}
+});
+
+/* ============ início ============ */
+loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+newPass.addEventListener('keydown',e=>{if(e.key==='Enter')register();});
+
+(function init(){
+try{
+firebase.initializeApp(FIREBASE_CONFIG);
+fs=firebase.firestore();
+}catch(e){
+console.error(e);
+authMsg.textContent='Não foi possível conectar ao banco de dados: '+(e&&e.message?e.message:e);
+return;
+}
+autoLogin();
+})();
+</script>
+</body>
+</html>
