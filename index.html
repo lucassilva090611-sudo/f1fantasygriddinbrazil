@@ -107,6 +107,8 @@ td,th {
 }
 
 .track {display:block;max-width:100%;max-height:220px;margin-top:10px;object-fit:contain;background:#eef3fb;border-radius:12px;padding:8px}
+.ulink {cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.ulink:hover {color:var(--accent)}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -395,6 +397,13 @@ td,th {
 </main>
 </div>
 
+<div id="profileModal" class="modal hidden">
+<div class="box">
+<div id="profileBody"></div>
+<button onclick="closeProfile()" style="margin-top:14px">Fechar</button>
+</div>
+</div>
+
 <div id="countryPick" class="modal hidden">
 <div class="box">
 <h2>Escolher país</h2>
@@ -488,7 +497,7 @@ nextDriverId:23
 }
 
 function newUser(name,hash,role){
-return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:[],gpPoints:{}};
+return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:[],gpPoints:{},created:Date.now()};
 }
 
 /* db = espelho em memória do que está no Firebase */
@@ -829,7 +838,7 @@ let all=[...users].sort(sort);
 rankingRows.innerHTML=all.map((u,i)=>`
 <tr>
 <td>${i+1}</td>
-<td>${esc(u.name)}</td>
+<td>${ulink(u.name)}</td>
 <td>Série ${u.division}</td>
 <td>${u.cycle}</td>
 <td>${u.total}</td>
@@ -841,7 +850,7 @@ let arr=users.filter(u=>u.division===d).sort(sort);
 
 document.getElementById('rank'+d).innerHTML=
 arr.length?arr.map((u,i)=>`
-<p>${i+1}. <b>${esc(u.name)}</b> — ${u.cycle} pontos</p>
+<p>${i+1}. <b>${ulink(u.name)}</b> — ${u.cycle} pontos</p>
 `).join(''):'Ainda sem participantes.';
 }
 }
@@ -876,7 +885,7 @@ let arr=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
 
 document.getElementById('champ'+d).innerHTML=
 arr.length?arr.map(([n,v],i)=>`
-<p>${i+1}. <b>${esc(n)}</b> — ${v} título(s)</p>
+<p>${i+1}. <b>${ulink(n)}</b> — ${v} título(s)</p>
 `).join(''):'Nenhum título registrado.';
 }
 }
@@ -1474,6 +1483,41 @@ const k=e.target.dataset?.gprm;
 if(!k||!canMod())return;
 try{await fs.doc('photos/g_'+k).delete();}catch(x){alert('Erro ao remover.');}
 });
+
+/* ============ PERFIL DO USUÁRIO ============ */
+function ulink(name){
+const id=String(name).toLowerCase();
+return db.users[id]?`<span class="ulink" data-u="${esc(id)}">${esc(name)}</span>`:esc(name);
+}
+function openProfile(id){
+const u=db.users[id];
+if(!u)return;
+const done=db.gps.filter(g=>g.status==='completed')
+.sort((a,b)=>String(b.date).localeCompare(String(a.date))||b.id-a.id)
+.slice(0,5);
+const since=u.created?new Date(u.created).getFullYear():2026;
+profileBody.innerHTML=`
+<h2>${esc(u.name)}</h2>
+<p class="muted">Série ${u.division} · Entrou em ${since}</p>
+<div class="grid" style="margin:12px 0">
+<div class="statbox"><p class="muted">CICLO</p><div class="stat">${u.cycle}</div></div>
+<div class="statbox"><p class="muted">TOTAL</p><div class="stat">${u.total}</div></div>
+<div class="statbox"><p class="muted">TÍTULOS</p><div class="stat">${(u.titlesA||0)+(u.titlesB||0)}</div></div>
+</div>
+<h3>Últimas corridas</h3>
+${done.length?done.map(g=>{
+const p=u.gpPoints?.[g.id];
+return `<div class="prow"><div style="flex:1">${g.country?flagHtml(g.country):''}${esc(g.circuit)}</div><b>${p==null?'—':p+' pts'}</b></div>`;
+}).join(''):'<p class="muted">Nenhuma corrida concluída ainda.</p>'}
+`;
+profileModal.classList.remove('hidden');
+}
+function closeProfile(){profileModal.classList.add('hidden');}
+document.addEventListener('click',e=>{
+const a=e.target.closest('.ulink');
+if(a)openProfile(a.dataset.u);
+});
+profileModal.addEventListener('click',e=>{if(e.target===profileModal)closeProfile();});
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
