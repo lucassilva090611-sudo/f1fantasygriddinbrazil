@@ -111,6 +111,9 @@ td,th {
 .ulink:hover {color:var(--accent)}
 .sitelogo {height:46px;max-width:200px;object-fit:contain;display:block}
 .logoph {display:flex;align-items:center;justify-content:center;height:46px;width:150px;border:2px dashed var(--line);border-radius:10px;color:var(--muted);font-size:12px;font-weight:600;text-align:center}
+.dot {display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.dot.up {background:#2f80ff;box-shadow:0 0 6px #2f80ff}
+.dot.down {background:#e10600;box-shadow:0 0 6px #e10600}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -235,6 +238,7 @@ td,th {
 <section id="view-ranking" class="view hidden">
 <div class="panel">
 <h2>Ranking geral</h2>
+<p id="zoneLegend" class="muted"></p>
 <div style="overflow:auto">
 <table>
 <thead>
@@ -319,6 +323,16 @@ td,th {
 <select id="resultGP" onchange="renderResultInputs()"></select>
 <div id="resultInputs"></div>
 <button class="primary" onclick="saveResult()">Salvar resultado</button>
+</div>
+
+<div class="panel headOnly hidden">
+<h2>Subidas e quedas por ciclo</h2>
+<p class="muted">Defina quantos jogadores sobem da Série B para a A e quantos caem da A para a B ao encerrar um ciclo. Se você não mudar, vale o último valor salvo.</p>
+<label>Quantos sobem (B → A)</label>
+<input id="promoteCount" type="number" min="0" max="50">
+<label>Quantos caem (A → B)</label>
+<input id="relegateCount" type="number" min="0" max="50">
+<button class="primary" onclick="saveMoves()">Salvar</button>
 </div>
 
 <div class="panel modOnly hidden">
@@ -508,7 +522,9 @@ result:null
 cycleGPs:[],
 cycleNo:1,
 champions:{A:[],B:[]},
-nextDriverId:23
+nextDriverId:23,
+promoteN:4,
+relegateN:4
 };
 }
 
@@ -569,7 +585,9 @@ cycleGPs:db.cycleGPs,
 cycleNo:db.cycleNo,
 champions:db.champions,
 nextDriverId:db.nextDriverId,
-nextGpId:db.nextGpId||0
+nextGpId:db.nextGpId||0,
+promoteN:db.promoteN??4,
+relegateN:db.relegateN??4
 };
 }
 async function persistConfig(){
@@ -865,6 +883,9 @@ alert('Não foi possível salvar. Verifique a conexão.');
 
 /* ============ ranking / pilotos / campeões ============ */
 function renderRanking(){
+const ZI=zones();
+ZN=ZI.z;
+zoneLegend.innerHTML=ZI.on?'<i class="dot up"></i>zona de subida ('+ZI.up+') · <i class="dot down"></i>zona de queda ('+ZI.down+')':'';
 let users=Object.values(db.users);
 let sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
 
@@ -873,7 +894,7 @@ let all=[...users].sort(sort);
 rankingRows.innerHTML=all.map((u,i)=>`
 <tr>
 <td>${i+1}</td>
-<td>${ulink(u.name)}</td>
+<td>${dot(u)}${ulink(u.name)}</td>
 <td>Série ${u.division}</td>
 <td>${u.cycle}</td>
 <td>${u.total}</td>
@@ -885,7 +906,7 @@ let arr=users.filter(u=>u.division===d).sort(sort);
 
 document.getElementById('rank'+d).innerHTML=
 arr.length?arr.map((u,i)=>`
-<p>${i+1}. <b>${ulink(u.name)}</b> — ${u.cycle} pontos</p>
+<p>${i+1}. ${dot(u)}<b>${ulink(u.name)}</b> — ${u.cycle} pontos</p>
 `).join(''):'Ainda sem participantes.';
 }
 }
@@ -983,6 +1004,9 @@ teamColors.innerHTML=teams.map(t=>`
 </label>
 `).join('');
 }
+
+if(document.activeElement!==promoteCount)promoteCount.value=db.promoteN??4;
+if(document.activeElement!==relegateCount)relegateCount.value=db.relegateN??4;
 
 renderChallengeAdmin();
 
@@ -1098,7 +1122,7 @@ if(db.cycleGPs.length<3){
 return alert('É necessário registrar três GPs.');
 }
 
-if(!confirm('Encerrar o ciclo?'))return;
+if(!confirm('Encerrar o ciclo? Sobem '+(db.promoteN??4)+' da Série B e caem '+(db.relegateN??4)+' da Série A.'))return;
 
 const U=Object.fromEntries(Object.entries(db.users).map(([k,v])=>[k,{...v}]));
 const champions={A:[...db.champions.A],B:[...db.champions.B]};
@@ -1106,7 +1130,7 @@ const champions={A:[...db.champions.A],B:[...db.champions.B]};
 for(let div of ['A','B']){
 let arr=Object.values(U)
 .filter(u=>u.division===div)
-.sort((a,b)=>b.cycle-a.cycle);
+.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
 
 if(arr[0]){
 champions[div].push(arr[0].name);
@@ -1118,14 +1142,16 @@ else arr[0].titlesB++;
 
 let b=Object.values(U)
 .filter(u=>u.division==='B')
-.sort((a,b)=>b.cycle-a.cycle);
+.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
 
 let a=Object.values(U)
 .filter(u=>u.division==='A')
-.sort((a,b)=>b.cycle-a.cycle);
+.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
 
-b.slice(0,4).forEach(u=>u.division='A');
-a.slice(-4).forEach(u=>u.division='B');
+const up=Math.max(0,Math.min(db.promoteN??4,b.length));
+const down=Math.max(0,Math.min(db.relegateN??4,a.length));
+b.slice(0,up).forEach(u=>u.division='A');
+(down>0?a.slice(-down):[]).forEach(u=>u.division='B');
 
 Object.values(U).forEach(u=>u.cycle=0);
 
@@ -1733,6 +1759,40 @@ gpDoneModal.classList.add('hidden');
 showTab('apostar');
 if(g)try{await fs.doc('users/'+me).set({seenGp:g.id},{merge:true});}catch(e){}
 if(!db.gps.some(x=>x.status==='open'||x.status==='closed'))alert('O próximo GP ainda não foi cadastrado. Volte em breve para apostar!');
+}
+
+/* ============ SUBIDAS E QUEDAS POR CICLO (moderador-chefe) ============ */
+async function saveMoves(){
+if(!isHead())return;
+const up=Math.floor(Number(promoteCount.value));
+const down=Math.floor(Number(relegateCount.value));
+if(!(up>=0&&up<=50)||!(down>=0&&down<=50))return alert('Informe números inteiros entre 0 e 50.');
+db.promoteN=up;
+db.relegateN=down;
+await persistConfig();
+alert('Salvo! Sobem '+up+' e caem '+down+' no próximo encerramento de ciclo, e esse valor continua valendo até você mudar.');
+}
+
+/* ============ ZONAS DE SUBIDA E QUEDA ============ */
+let ZN={};
+function zones(){
+const users=Object.values(db.users);
+const sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
+const A=users.filter(u=>u.division==='A').sort(sort);
+const B=users.filter(u=>u.division==='B').sort(sort);
+const up=Math.max(0,Math.min(db.promoteN??4,B.length));
+const down=Math.max(0,Math.min(db.relegateN??4,A.length));
+const on=users.some(u=>u.cycle>0);
+const z={};
+if(on){
+B.slice(0,up).forEach(u=>{z[u.name]='up';});
+(down>0?A.slice(-down):[]).forEach(u=>{z[u.name]='down';});
+}
+return {z,up,down,on};
+}
+function dot(u){
+const k=ZN[u.name];
+return k?`<i class="dot ${k}" title="${k==='up'?'Na zona de subida':'Na zona de queda'}"></i>`:'';
 }
 
 /* ============ início ============ */
