@@ -106,6 +106,7 @@ td,th {
   border-radius:4px;
 }
 
+.track {display:block;max-width:100%;max-height:220px;margin-top:10px;object-fit:contain;background:#eef3fb;border-radius:12px;padding:8px}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -173,6 +174,7 @@ td,th {
 <p class="muted">PRÓXIMO GRANDE PRÊMIO</p>
 <h1 id="raceTitle">Las Vegas Grand Prix</h1>
 <p id="raceMeta" class="muted"></p>
+<img id="raceTrack" class="track hidden" alt="Traçado do circuito">
 
 <div class="grid">
 <div class="statbox">
@@ -720,7 +722,11 @@ if(!user())return;
 let g=nextGP();
 
 raceTitle.textContent=g?.name||'Aguardando GP';
-raceMeta.textContent=g?g.circuit+' · '+formatDate(g.date):'';
+raceMeta.innerHTML=g?(g.country?flagHtml(g.country):'')+esc(g.circuit)+' · '+formatDate(g.date):'';
+const tk=g?gpTrack(g):'';
+if(tk&&raceTrack.getAttribute('src')!==tk)raceTrack.src=tk;
+if(!tk)raceTrack.removeAttribute('src');
+raceTrack.classList.toggle('hidden',!tk);
 
 myDivision.textContent='Série '+user().division;
 myPoints.textContent=user().cycle;
@@ -888,7 +894,13 @@ ${id!==HEAD_ID?`<button onclick="removeUser('${id}')">Remover</button>`:''}
 if(!canMod())return;
 
 gpList.innerHTML=db.gps.map(g=>`
-<p>${esc(g.name)} · ${formatDate(g.date)} · ${g.status}</p>
+<div class="prow">
+${gpTrack(g)?`<img class="ph" style="object-fit:contain;background:#eef3fb" alt="" src="${esc(gpTrack(g))}">`:''}
+<div style="flex:1;min-width:200px">${g.country?flagHtml(g.country):''}${esc(g.name)} · ${esc(g.circuit)} · ${formatDate(g.date)} · ${g.status}</div>
+<button onclick="openGpCountry(${g.id})">País</button>
+<label>Traçado (opcional) <input type="file" accept="image/*" data-gp="${g.id}"></label>
+${gpTrack(g)?`<button data-gprm="${g.id}">Remover traçado</button>`:''}
+</div>
 `).join('');
 
 const keep=resultGP.value;
@@ -1236,9 +1248,12 @@ img.replaceWith(s);
 }
 const norm=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 
-function openCountry(id){
+function openGpCountry(id){
+openCountry(id,'g');
+}
+function openCountry(id,t){
 if(!canMod())return;
-cpDriver=id;
+cpDriver={t:t||'d',id};
 cpSearch.value='';
 renderCountryGrid();
 countryPick.classList.remove('hidden');
@@ -1258,7 +1273,7 @@ if(b)setCountry(b.dataset.c);
 });
 function setCountry(code){
 if(!canMod()||cpDriver==null)return;
-const d=db.drivers.find(x=>x.id===cpDriver);
+const d=cpDriver.t==='g'?db.gps.find(x=>x.id===cpDriver.id):db.drivers.find(x=>x.id===cpDriver.id);
 if(!d)return;
 if(code)d.country=code;else delete d.country;
 closeCountry();
@@ -1439,6 +1454,26 @@ try{
 await fs.doc('answers/'+id+'_'+me).set({ch:id,user:me,pick:k});
 }catch(e){alert('Não foi possível salvar sua resposta.');}
 }
+
+/* ============ TRAÇADO DO CIRCUITO (opcional, moderadores) ============ */
+function gpTrack(g){return db.photos['g_'+g.id]||''}
+gpList.addEventListener('change',async e=>{
+const i=e.target;
+if(!i.dataset.gp||!canMod())return;
+const f=i.files[0];
+if(!f)return;
+try{
+let img=await shrink(f,700,'png');
+if(img.length>900000)img=await shrink(f,480,'png');
+if(img.length>900000)return alert('Imagem muito pesada. Use uma menor.');
+await fs.doc('photos/g_'+i.dataset.gp).set({img});
+}catch(x){alert('Não foi possível enviar a imagem.');}
+});
+gpList.addEventListener('click',async e=>{
+const k=e.target.dataset?.gprm;
+if(!k||!canMod())return;
+try{await fs.doc('photos/g_'+k).delete();}catch(x){alert('Erro ao remover.');}
+});
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
