@@ -208,6 +208,7 @@ td,th {
 <h2>Palpite de classificação</h2>
 <p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos.</p>
 <div id="betDrivers"></div>
+<button onclick="autoFill()" style="margin-top:14px">✨ Preencher com meu palpite do último GP</button>
 <button class="primary" onclick="saveBet()" style="margin-top:14px">Salvar palpites</button>
 <p id="betStatus"></p>
 </div>
@@ -301,6 +302,13 @@ td,th {
 <input id="gpDate" type="date">
 <button class="primary" onclick="addGP()">Adicionar GP</button>
 <div id="gpList"></div>
+<button id="gpBulk" class="hidden" onclick="deleteOldGPs()" style="margin-top:10px"></button>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Período de apostas</h2>
+<p id="betPeriod" class="muted"></p>
+<button class="primary" id="betToggle" onclick="toggleBets()">Fechar apostas</button>
 </div>
 
 <div class="panel modOnly hidden">
@@ -367,6 +375,7 @@ td,th {
 
 <div class="panel modOnly hidden">
 <h2>Gerenciar desafios</h2>
+<button id="chBulk" class="hidden" onclick="deleteResolvedChallenges()" style="margin-bottom:12px"></button>
 <div id="chManage"></div>
 </div>
 
@@ -552,7 +561,8 @@ gps:db.gps,
 cycleGPs:db.cycleGPs,
 cycleNo:db.cycleNo,
 champions:db.champions,
-nextDriverId:db.nextDriverId
+nextDriverId:db.nextDriverId,
+nextGpId:db.nextGpId||0
 };
 }
 async function persistConfig(){
@@ -711,7 +721,7 @@ return db.drivers.filter(d=>d.active);
 }
 
 function nextGP(){
-return db.gps.find(g=>g.status==='open')||db.gps[db.gps.length-1];
+return db.gps.find(g=>g.status==='open'||g.status==='closed')||db.gps[db.gps.length-1];
 }
 
 function formatDate(s){
@@ -731,7 +741,7 @@ if(!user())return;
 let g=nextGP();
 
 raceTitle.textContent=g?.name||'Aguardando GP';
-raceMeta.innerHTML=g?(g.country?flagHtml(g.country):'')+esc(g.circuit)+' · '+formatDate(g.date):'';
+raceMeta.innerHTML=g?(g.country?flagHtml(g.country):'')+esc(g.circuit)+' · '+formatDate(g.date)+(g.status==='closed'?' · 🔒 apostas fechadas':''):'';
 const tk=g?gpTrack(g):'';
 if(tk&&raceTrack.getAttribute('src')!==tk)raceTrack.src=tk;
 if(!tk)raceTrack.removeAttribute('src');
@@ -783,6 +793,9 @@ refreshBet();
 };
 });
 }
+
+if(g.status!=='open')betStatus.textContent='🔒 Apostas fechadas para este GP.';
+else if(betStatus.textContent.startsWith('🔒'))betStatus.textContent='';
 
 /* palpite salvo (ainda não mexido) vira o rascunho */
 if(!draft.touched){
@@ -909,8 +922,17 @@ ${gpTrack(g)?`<img class="ph" style="object-fit:contain;background:#eef3fb" alt=
 <button onclick="openGpCountry(${g.id})">País</button>
 <label>Traçado (opcional) <input type="file" accept="image/*" data-gp="${g.id}"></label>
 ${gpTrack(g)?`<button data-gprm="${g.id}">Remover traçado</button>`:''}
+${canDelGP(g)?`<button onclick="deleteGP(${g.id})" style="background:#7a1f1f">Excluir GP</button>`:''}
 </div>
 `).join('');
+
+const gn=nextGP();
+betPeriod.textContent=gn?gn.name+': apostas '+(gn.status==='open'?'abertas':gn.status==='closed'?'fechadas':'encerradas (GP concluído)'):'';
+betToggle.textContent=gn?.status==='closed'?'Reabrir apostas':'Fechar apostas';
+betToggle.disabled=!gn||gn.status==='completed';
+const dels=deletableGPs();
+gpBulk.classList.toggle('hidden',!dels.length);
+gpBulk.textContent='Excluir todos os GPs anteriores ('+dels.length+')';
 
 const keep=resultGP.value;
 resultGP.innerHTML=db.gps.map(g=>`
@@ -956,7 +978,7 @@ let date=gpDate.value;
 if(!name||!circuit||!date)return alert('Preencha todos os campos.');
 
 db.gps.push({
-id:Math.max(0,...db.gps.map(g=>g.id))+1,
+id:(db.nextGpId=Math.max(db.nextGpId||0,...db.gps.map(g=>g.id))+1),
 name,
 circuit,
 date,
@@ -1341,6 +1363,9 @@ buildChPickers();
 const sig=JSON.stringify(db.challenges.map(c=>[c.id,c.status,c.winners,c.title]));
 if(sig===chAdmSig)return;
 chAdmSig=sig;
+const nRes=db.challenges.filter(c=>c.status==='resolved').length;
+chBulk.classList.toggle('hidden',!nRes);
+chBulk.textContent='Excluir todos os desafios resolvidos ('+nRes+')';
 const list=[...db.challenges].sort((a,b)=>(b.created||0)-(a.created||0));
 chManage.innerHTML=list.length?list.map(c=>{
 const st=c.status==='open'?['open','Aberto']:c.status==='closed'?['closed','Encerrado']:['res','Resolvido'];
@@ -1389,22 +1414,29 @@ alert('Resultado salvo e pontos distribuídos!');
 }catch(e){alert('Erro ao salvar o resultado.');}
 }
 
-async function deleteChallenge(id){
-if(!canMod())return;
-const c=db.challenges.find(x=>x.id===id);
-if(!c)return;
-if(!confirm('Excluir este desafio? Os pontos já distribuídos por ele serão removidos.'))return;
+async function deleteChallengeDocs(ids){
+if(!canMod()||!ids.length)return;
 try{
 const batch=fs.batch();
-for(const [uid,u] of Object.entries(db.users)){
-const p=u.chPoints?.[id];
-if(p)batch.set(fs.doc('users/'+uid),{total:inc(-p),cycle:inc(-p),chPoints:{[id]:firebase.firestore.FieldValue.delete()}},{merge:true});
-}
+for(const id of ids){
 const snap=await fs.collection('answers').where('ch','==',id).get();
 snap.docs.forEach(d=>batch.delete(d.ref));
 batch.delete(fs.doc('challenges/'+id));
+}
 await batch.commit();
-}catch(e){alert('Erro ao excluir.');}
+}catch(e){alert('Erro ao excluir. Tente novamente.');}
+}
+function deleteChallenge(id){
+const c=db.challenges.find(x=>x.id===id);
+if(!c)return;
+if(!confirm('Excluir este desafio? Os pontos já distribuídos continuam valendo.'))return;
+deleteChallengeDocs([id]);
+}
+function deleteResolvedChallenges(){
+const ids=db.challenges.filter(c=>c.status==='resolved').map(c=>c.id);
+if(!ids.length)return;
+if(!confirm('Excluir '+ids.length+' desafio(s) já resolvido(s)? Os pontos já distribuídos continuam valendo.'))return;
+deleteChallengeDocs(ids);
 }
 
 function optAv(o){
@@ -1518,6 +1550,68 @@ const a=e.target.closest('.ulink');
 if(a)openProfile(a.dataset.u);
 });
 profileModal.addEventListener('click',e=>{if(e.target===profileModal)closeProfile();});
+
+/* ============ FECHAR APOSTAS / PREENCHER / EXCLUIR GPs ============ */
+async function toggleBets(){
+if(!canMod())return;
+const g=nextGP();
+if(!g||g.status==='completed')return;
+const closing=g.status==='open';
+if(closing&&!confirm('Fechar as apostas para '+g.name+'? Ninguém mais poderá salvar palpites.'))return;
+g.status=closing?'closed':'open';
+await persistConfig();
+}
+
+function autoFill(){
+const g=nextGP();
+if(!g||g.status!=='open')return alert('As apostas estão fechadas.');
+const prev=Object.keys(db.bets).map(Number).filter(id=>id!==g.id&&db.bets[id]?.[me])
+.map(id=>({id,date:db.gps.find(x=>x.id===id)?.date||''}))
+.sort((a,b)=>String(b.date).localeCompare(String(a.date))||b.id-a.id)[0];
+if(!prev)return alert('Você ainda não tem palpites de um GP anterior.');
+const old=db.bets[prev.id][me];
+const ds=activeDrivers();
+const had=Object.entries(draft).some(([k,v])=>k!=='touched'&&v);
+if(had&&!confirm('Substituir os palpites atuais pelo seu palpite do último GP?'))return;
+const nd={};let n=0;
+for(const [dr,pos] of Object.entries(old)){
+if(pos<=ds.length&&ds.some(d=>d.id===Number(dr))){nd[pos]=Number(dr);n++;}
+}
+draft=nd;
+draft.touched=true;
+refreshBet();
+const gp=db.gps.find(x=>x.id===prev.id);
+betStatus.textContent='Preenchido com o seu palpite'+(gp?' de '+gp.name:'')+' ('+n+' posições). Revise e toque em Salvar palpites.';
+}
+
+function canDelGP(g){return g.status==='completed'&&g.id!==nextGP()?.id}
+function deletableGPs(){return db.gps.filter(canDelGP)}
+async function deleteGPs(ids){
+if(!canMod()||!ids.length)return;
+const set=new Set(ids);
+try{
+const batch=fs.batch();
+for(const id of ids){
+const bs=await fs.collection('bets').where('gp','==',id).get();
+bs.docs.forEach(d=>batch.delete(d.ref));
+batch.delete(fs.doc('photos/g_'+id));
+}
+batch.set(fs.doc('config/main'),{...configData(),nextGpId:Math.max(db.nextGpId||0,...db.gps.map(g=>g.id)),gps:db.gps.filter(g=>!set.has(g.id))});
+await batch.commit();
+}catch(e){alert('Erro ao excluir. Tente novamente.');}
+}
+function deleteGP(id){
+const g=db.gps.find(x=>x.id===id);
+if(!g||!canDelGP(g))return;
+if(!confirm('Excluir "'+g.name+'"? Os pontos já distribuídos continuam valendo.'))return;
+deleteGPs([id]);
+}
+function deleteOldGPs(){
+const ids=deletableGPs().map(g=>g.id);
+if(!ids.length)return;
+if(!confirm('Excluir '+ids.length+' GP(s) anterior(es)? Os pontos já distribuídos continuam valendo.'))return;
+deleteGPs(ids);
+}
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
