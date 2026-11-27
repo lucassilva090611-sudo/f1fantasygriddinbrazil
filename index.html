@@ -109,6 +109,8 @@ td,th {
 .track {display:block;max-width:100%;max-height:220px;margin-top:10px;object-fit:contain;background:#eef3fb;border-radius:12px;padding:8px}
 .ulink {cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .ulink:hover {color:var(--accent)}
+.sitelogo {height:46px;max-width:200px;object-fit:contain;display:block}
+.logoph {display:flex;align-items:center;justify-content:center;height:46px;width:150px;border:2px dashed var(--line);border-radius:10px;color:var(--muted);font-size:12px;font-weight:600;text-align:center}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -163,7 +165,7 @@ td,th {
 <div id="app" class="hidden">
 
 <header>
-<div class="brand">GRID<span>FANTASY</span> F1</div>
+<div class="brand" id="brandBox"></div>
 <div>
 <span id="who"></span>
 <button onclick="logout()">Sair</button>
@@ -208,7 +210,7 @@ td,th {
 <h2>Palpite de classificação</h2>
 <p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos.</p>
 <div id="betDrivers"></div>
-<button onclick="autoFill()" style="margin-top:14px"> Preencher com meu palpite do último GP</button>
+<button onclick="autoFill()" style="margin-top:14px">✨ Preencher com meu palpite do último GP</button>
 <button class="primary" onclick="saveBet()" style="margin-top:14px">Salvar palpites</button>
 <p id="betStatus"></p>
 </div>
@@ -404,6 +406,10 @@ td,th {
 
 </section>
 </main>
+</div>
+
+<div id="gpDoneModal" class="modal hidden">
+<div class="box"><div id="gpDoneBody"></div></div>
 </div>
 
 <div id="profileModal" class="modal hidden">
@@ -638,6 +644,7 @@ unsubs=[];
 me='';started=false;loaded={u:false,c:false};
 db.users={};db.bets={};db.challenges=[];db.answers={};
 draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';chAdmSig='';chBuildSig='';
+gpDoneShown=false;
 saveSession(null);
 app.classList.add('hidden');
 auth.classList.remove('hidden');
@@ -714,6 +721,7 @@ auth.classList.add('hidden');
 app.classList.remove('hidden');
 applyRole();
 renderAll();
+checkGpDone();
 }
 
 function activeDrivers(){
@@ -741,7 +749,7 @@ if(!user())return;
 let g=nextGP();
 
 raceTitle.textContent=g?.name||'Aguardando GP';
-raceMeta.innerHTML=g?(g.country?flagHtml(g.country):'')+esc(g.circuit)+' · '+formatDate(g.date)+(g.status==='closed'?' · 🔒 apostas fechadas':''):'';
+raceMeta.innerHTML=g?(g.country?flagHtml(g.country):'')+esc(g.circuit)+' · '+formatDate(g.date)+gpInfo(g)+(g.status==='closed'?' · 🔒 apostas fechadas':''):'';
 const tk=g?gpTrack(g):'';
 if(tk&&raceTrack.getAttribute('src')!==tk)raceTrack.src=tk;
 if(!tk)raceTrack.removeAttribute('src');
@@ -751,6 +759,7 @@ myDivision.textContent='Série '+user().division;
 myPoints.textContent=user().cycle;
 myTitles.textContent=user().titlesA+user().titlesB;
 
+renderBrand();
 renderBets();
 renderRanking();
 renderDrivers();
@@ -918,8 +927,9 @@ if(!canMod())return;
 gpList.innerHTML=db.gps.map(g=>`
 <div class="prow">
 ${gpTrack(g)?`<img class="ph" style="object-fit:contain;background:#eef3fb" alt="" src="${esc(gpTrack(g))}">`:''}
-<div style="flex:1;min-width:200px">${g.country?flagHtml(g.country):''}${esc(g.name)} · ${esc(g.circuit)} · ${formatDate(g.date)} · ${g.status}</div>
+<div style="flex:1;min-width:200px">${g.country?flagHtml(g.country):''}${esc(g.name)} · ${esc(g.circuit)} · ${formatDate(g.date)}${gpInfo(g)} · ${g.status}</div>
 <button onclick="openGpCountry(${g.id})">País</button>
+<button onclick="editLaps(${g.id})">Voltas/km</button>
 <label>Traçado (opcional) <input type="file" accept="image/*" data-gp="${g.id}"></label>
 ${gpTrack(g)?`<button data-gprm="${g.id}">Remover traçado</button>`:''}
 ${canDelGP(g)?`<button onclick="deleteGP(${g.id})" style="background:#7a1f1f">Excluir GP</button>`:''}
@@ -1050,14 +1060,16 @@ const u=db.users[b.user];
 if(!u)return;
 
 let points=0;
+const hits=[];
 for(let [driver,pos] of Object.entries(result)){
 if(b.picks[driver]===pos){
 points+=Math.round(30-(pos-1)*27/(n-1));
+hits.push(Number(driver));
 }
 }
 
 const diff=points-(u.gpPoints?.[id]||0);
-batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),gpPoints:{[id]:points}},{merge:true});
+batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),gpPoints:{[id]:points},gpHits:{[id]:hits}},{merge:true});
 });
 
 batch.set(fs.doc('config/main'),configData());
@@ -1227,14 +1239,14 @@ photoSig=sig;
 
 const row=(key,label,img,shape)=>`
 <div class="prow">
-${img?`<img class="ph" style="${shape==='logo'?'object-fit:contain;':''}" alt="" src="${esc(img)}">`:'<div class="ph"></div>'}
+${img?`<img class="ph" style="${shape!=='photo'?'object-fit:contain;':''}" alt="" src="${esc(img)}">`:'<div class="ph"></div>'}
 <b style="min-width:150px">${esc(label)}</b>
 <input type="file" accept="image/*" data-k="${key}" data-shape="${shape}">
 ${img?`<button data-rm="${key}">Remover</button>`:''}
 </div>`;
 
 photoAdmin.innerHTML=
-'<h3>Equipes (logo)</h3>'+teams.map(t=>row('t_'+slug(t),t,teamLogo(t),'logo')).join('')+
+'<h3>Logo do site</h3>'+row('logo','Logo do site',db.photos['logo']||'','site')+'<h3 style="margin-top:18px">Equipes (logo)</h3>'+teams.map(t=>row('t_'+slug(t),t,teamLogo(t),'logo')).join('')+
 '<h3 style="margin-top:18px">Pilotos</h3>'+ds.map(d=>row('d_'+d.id,d.name+' #'+d.number,driverPhoto(d),'photo')).join('');
 }
 
@@ -1244,7 +1256,8 @@ if(!inp.dataset.k||!isHead())return;
 const f=inp.files[0];
 if(!f)return;
 try{
-const img=await shrink(f,inp.dataset.shape==='logo'?240:320,inp.dataset.shape==='logo'?'png':'jpeg');
+const sh=inp.dataset.shape;
+const img=await shrink(f,sh==='site'?400:sh==='logo'?240:320,sh==='photo'?'jpeg':'png');
 await fs.doc('photos/'+inp.dataset.k).set({img});
 }catch(x){alert('Não foi possível enviar a imagem.');}
 });
@@ -1536,7 +1549,9 @@ profileBody.innerHTML=`
 <div class="statbox"><p class="muted">TOTAL</p><div class="stat">${u.total}</div></div>
 <div class="statbox"><p class="muted">TÍTULOS</p><div class="stat">${(u.titlesA||0)+(u.titlesB||0)}</div></div>
 </div>
-<h3>Últimas corridas</h3>
+<h3>Piloto de confiança</h3>
+${(()=>{const t=trustedDriver(u);return t?`<div class="prow"><span class="av">${avHtml(t.d)}</span><div><b>${esc(t.d?.name||'Piloto')}</b><br><span class="muted">${t.n} acerto(s) de posição</span></div></div>`:'<p class="muted">Ainda sem acertos registrados.</p>';})()}
+<h3 style="margin-top:14px">Últimas corridas</h3>
 ${done.length?done.map(g=>{
 const p=u.gpPoints?.[g.id];
 return `<div class="prow"><div style="flex:1">${g.country?flagHtml(g.country):''}${esc(g.circuit)}</div><b>${p==null?'—':p+' pts'}</b></div>`;
@@ -1611,6 +1626,100 @@ const ids=deletableGPs().map(g=>g.id);
 if(!ids.length)return;
 if(!confirm('Excluir '+ids.length+' GP(s) anterior(es)? Os pontos já distribuídos continuam valendo.'))return;
 deleteGPs(ids);
+}
+
+/* ============ LOGO, VOLTAS/KM, PILOTO DE CONFIANÇA, GP FINALIZADO ============ */
+let gpDoneShown=false,gpDoneGP=null;
+
+function renderBrand(){
+const lg=db.photos['logo'];
+const img=lg?`<img class="sitelogo" alt="" src="${esc(lg)}">`:'';
+if(isHead()){
+brandBox.innerHTML=`<label style="cursor:pointer" title="Trocar logo">${img||'<span class="logoph">📷 Toque para enviar a logo</span>'}<input type="file" id="q_logo" accept="image/*" hidden></label>`;
+document.getElementById('q_logo').onchange=async e=>{
+const f=e.target.files[0];
+if(!f)return;
+try{await fs.doc('photos/logo').set({img:await shrink(f,400,'png')});}
+catch(x){alert('Não foi possível enviar a logo.');}
+};
+}else{
+brandBox.innerHTML=img;
+}
+}
+
+function gpInfo(g){
+let t='';
+if(g.laps)t+=' · '+g.laps+' voltas';
+if(g.lapKm)t+=' · '+String(g.lapKm).replace('.',',')+' km';
+return t;
+}
+function editLaps(id){
+if(!canMod())return;
+const g=db.gps.find(x=>x.id===id);
+if(!g)return;
+const l=prompt('Número de voltas (deixe vazio para remover):',g.laps||'');
+if(l===null)return;
+const k=prompt('Distância de 1 volta em km (ex.: 5,412). Deixe vazio para remover:',g.lapKm?String(g.lapKm).replace('.',','):'');
+if(k===null)return;
+const laps=Math.round(Number(String(l).replace(',','.')))||0;
+const km=Number(String(k).replace(',','.'))||0;
+if(laps>0)g.laps=laps;else delete g.laps;
+if(km>0)g.lapKm=km;else delete g.lapKm;
+persistConfig();
+}
+
+function trustedDriver(u){
+const gh=u.gpHits||{};
+const dateOf=id=>String(db.gps.find(x=>x.id===id)?.date||'');
+const ids=Object.keys(gh).map(Number).sort((a,b)=>dateOf(b).localeCompare(dateOf(a))||b-a);
+const cnt={};
+ids.forEach(id=>(gh[id]||[]).forEach(d=>{cnt[d]=(cnt[d]||0)+1;}));
+let best=null;
+for(const id of ids)for(const d of gh[id]||[])if(best==null||cnt[d]>cnt[best])best=d;
+return best==null?null:{d:db.drivers.find(x=>x.id===best),n:cnt[best]};
+}
+
+function checkGpDone(){
+if(gpDoneShown)return;
+const u=user();
+if(!u)return;
+const g=db.gps.filter(x=>x.status==='completed'&&u.gpPoints?.[x.id]!=null)
+.sort((a,b)=>String(b.date).localeCompare(String(a.date))||b.id-a.id)[0];
+if(!g||u.seenGp===g.id)return;
+gpDoneShown=true;
+gpDoneGP=g;
+gpDoneBody.innerHTML=`
+<h2>🏁 GP finalizado!</h2>
+<p>${g.country?flagHtml(g.country):''}<b>${esc(g.name)}</b> · ${esc(g.circuit)}</p>
+<div class="statbox" style="margin:12px 0"><p class="muted">VOCÊ FEZ NESTE GP</p><div class="stat">${u.gpPoints[g.id]} pts</div></div>
+<div id="hitsBox"></div>
+<button onclick="showHits()" style="margin-top:8px">Ver quais você acertou</button>
+<button class="primary" onclick="gpDoneNext()" style="margin-top:8px">Continuar</button>`;
+gpDoneModal.classList.remove('hidden');
+}
+async function showHits(){
+const g=gpDoneGP;
+if(!g)return;
+hitsBox.innerHTML='<p class="muted">Carregando…</p>';
+let picks=db.bets[g.id]?.[me];
+if(!picks){
+try{const d=await fs.doc('bets/'+g.id+'_'+me).get();picks=d.exists?d.data().picks:null;}catch(e){}
+}
+if(!picks||!g.result){hitsBox.innerHTML='<p class="muted">Não foi possível carregar o seu palpite.</p>';return;}
+const n=activeDrivers().length;
+const hits=Object.entries(g.result).filter(([dr,pos])=>picks[dr]===pos).sort((a,b)=>a[1]-b[1]);
+hitsBox.innerHTML=hits.length?hits.map(([dr,pos])=>{
+const d=db.drivers.find(x=>x.id===Number(dr));
+const pts=Math.round(30-(pos-1)*27/(n-1));
+return `<div class="prow"><b style="width:36px">${pos}º</b><span class="av">${avHtml(d)}</span><div style="flex:1">${esc(d?.name||'Piloto')}</div><b>+${pts} pts</b></div>`;
+}).join(''):'<p class="muted">Você não acertou nenhuma posição desta vez.</p>';
+}
+async function gpDoneNext(){
+const g=gpDoneGP;
+gpDoneModal.classList.add('hidden');
+showTab('apostar');
+if(g)try{await fs.doc('users/'+me).set({seenGp:g.id},{merge:true});}catch(e){}
+if(!db.gps.some(x=>x.status==='open'||x.status==='closed'))alert('O próximo GP ainda não foi cadastrado. Volte em breve para apostar!');
 }
 
 /* ============ início ============ */
