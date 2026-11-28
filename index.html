@@ -224,6 +224,7 @@ td,th {
 <p>1º lugar: 30 pontos.</p>
 <p>22º lugar: 3 pontos.</p>
 <p>As posições intermediárias distribuem os pontos proporcionalmente.</p>
+<p><b>Bônus de pódio</b> (extra, em qualquer ordem): 1 piloto do pódio acertado = +3 pts · 2 pilotos = +8 pts · os 3 pilotos = +15 pts.</p>
 </div>
 </section>
 
@@ -1105,6 +1106,7 @@ hits.push(Number(driver));
 }
 }
 
+points+=podiumBonus(b.picks,result).bonus;
 const diff=points-(u.gpPoints?.[id]||0);
 batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),gpPoints:{[id]:points},gpHits:{[id]:hits}},{merge:true});
 });
@@ -1752,6 +1754,13 @@ const d=db.drivers.find(x=>x.id===Number(dr));
 const pts=Math.round(30-(pos-1)*27/(n-1));
 return `<div class="prow"><b style="width:36px">${pos}º</b><span class="av">${avHtml(d)}</span><div style="flex:1">${esc(d?.name||'Piloto')}</div><b>+${pts} pts</b></div>`;
 }).join(''):'<p class="muted">Você não acertou nenhuma posição desta vez.</p>';
+const pb=podiumBonus(picks,g.result);
+if(pb.bonus>0){
+hitsBox.innerHTML+=`<div class="statbox" style="margin-top:12px"><b>🏆 Bônus de pódio</b>
+<p class="muted">Você acertou ${pb.k} piloto(s) do pódio, em qualquer ordem:</p>
+${pb.drivers.map(id=>{const d=db.drivers.find(x=>x.id===id);return `<div class="prow"><span class="av">${avHtml(d)}</span><div style="flex:1">${esc(d?.name||'Piloto')}</div></div>`;}).join('')}
+<p style="margin-top:8px"><b>+${pb.bonus} pts extras</b></p></div>`;
+}
 }
 async function gpDoneNext(){
 const g=gpDoneGP;
@@ -1791,6 +1800,14 @@ return {z,up,down,noPts};
 function dot(u){
 const k=ZN[u.name];
 return k?`<i class="dot ${k}" title="${k==='up'?'Na zona de subida':'Na zona de queda'}"></i>`:'';
+}
+
+/* ============ BÔNUS DE PÓDIO ============ */
+const PODIUM_PTS=[0,3,8,15];
+function podiumBonus(picks,result){
+const actual=new Set(Object.entries(result).filter(([d,p])=>p<=3).map(([d])=>d));
+const hit=Object.entries(picks).filter(([d,p])=>p<=3&&actual.has(d)).map(([d])=>Number(d));
+return {k:hit.length,bonus:PODIUM_PTS[hit.length]||0,drivers:hit};
 }
 
 /* ============ início ============ */
