@@ -225,6 +225,7 @@ td,th {
 <p>22º lugar: 3 pontos.</p>
 <p>As posições intermediárias distribuem os pontos proporcionalmente.</p>
 <p><b>Bônus de pódio</b> (extra, em qualquer ordem): 1 piloto do pódio acertado = +3 pts · 2 pilotos = +8 pts · os 3 pilotos = +15 pts.</p>
+<p><b>Quase acertou:</b> se errar por 1 posição (por exemplo, colocou em 9º e ele chegou em 8º), você ganha um terço dos pontos da posição em que ele chegou, arredondado para baixo.</p>
 </div>
 </section>
 
@@ -1103,6 +1104,8 @@ for(let [driver,pos] of Object.entries(result)){
 if(b.picks[driver]===pos){
 points+=Math.round(30-(pos-1)*27/(n-1));
 hits.push(Number(driver));
+}else if(b.picks[driver]!=null&&Math.abs(b.picks[driver]-pos)===1){
+points+=Math.floor(Math.round(30-(pos-1)*27/(n-1))/3);
 }
 }
 
@@ -1754,6 +1757,14 @@ const d=db.drivers.find(x=>x.id===Number(dr));
 const pts=Math.round(30-(pos-1)*27/(n-1));
 return `<div class="prow"><b style="width:36px">${pos}º</b><span class="av">${avHtml(d)}</span><div style="flex:1">${esc(d?.name||'Piloto')}</div><b>+${pts} pts</b></div>`;
 }).join(''):'<p class="muted">Você não acertou nenhuma posição desta vez.</p>';
+const near=Object.entries(g.result).filter(([dr,pos])=>picks[dr]!=null&&Math.abs(picks[dr]-pos)===1).sort((a,b)=>a[1]-b[1]);
+if(near.length){
+hitsBox.innerHTML+='<h3 style="margin-top:12px">Quase! (errou por 1 posição)</h3>'+near.map(([dr,pos])=>{
+const d=db.drivers.find(x=>x.id===Number(dr));
+const p=Math.floor(Math.round(30-(pos-1)*27/(n-1))/3);
+return `<div class="prow"><b style="width:36px">${pos}º</b><span class="av">${avHtml(d)}</span><div style="flex:1">${esc(d?.name||'Piloto')}<br><small class="muted">você colocou em ${picks[dr]}º</small></div><b>+${p} pts</b></div>`;
+}).join('');
+}
 const pb=podiumBonus(picks,g.result);
 if(pb.bonus>0){
 hitsBox.innerHTML+=`<div class="statbox" style="margin-top:12px"><b>🏆 Bônus de pódio</b>
