@@ -278,7 +278,7 @@ td,th {
 <section id="view-copa" class="view hidden">
 <div class="panel">
 <h2>🏆 A Copa</h2>
-<p class="muted">Mata-mata durante o ciclo. Entram os 8 melhores do ranking geral do ciclo anterior, com chaves 1º x 8º, 2º x 7º, 3º x 6º e 4º x 5º. As quartas valem o 1º GP da copa, as semifinais o 2º, e a final (com disputa de 3º lugar) o 3º. Vence quem fizer mais pontos naquele GP. Em caso de empate, passa quem estava na frente na tabela do ciclo; se persistir, o melhor cabeça de chave. Se um jogador for expulso, o adversário passa na hora.</p>
+<p class="muted">Mata-mata durante o ciclo. Entram os 8 melhores do ranking geral do ciclo anterior, com chaves 1º x 8º, 2º x 7º, 3º x 6º e 4º x 5º. As quartas valem o 1º GP da copa, as semifinais o 2º, e a final (com disputa de 3º lugar) o 3º. Vence quem fizer mais pontos na rodada: os pontos do GP mais os dos desafios resolvidos desde a rodada anterior. Em caso de empate, passa quem estava na frente na tabela do ciclo; se persistir, o melhor cabeça de chave. Se um jogador for expulso, o adversário passa na hora.</p>
 <div id="cupBox"></div>
 </div>
 </section>
@@ -1042,12 +1042,7 @@ if(keep&&db.gps.some(g=>String(g.id)===keep))resultGP.value=keep;
 
 renderResultInputs();
 
-manageDrivers.innerHTML=db.drivers.map(d=>`
-<p>${esc(d.name)} #${d.number} · ${esc(d.team)}
-${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}
-${d.active?`<button onclick="openCountry(${d.id})">País</button> <button onclick="removeDriver(${d.id})">Remover</button>`:''}
-</p>
-`).join('');
+renderManageDrivers();
 
 let teams=[...new Set(db.drivers.map(d=>d.team))];
 
@@ -1522,14 +1517,17 @@ if(c.status==='resolved'&&!confirm('Este desafio já foi resolvido. Corrigir e r
 try{
 const snap=await fs.collection('answers').where('ch','==',id).get();
 const batch=fs.batch();
+let cupChanged=false;
 snap.docs.forEach(doc=>{
 const a=doc.data();
 const u=db.users[a.user];
 if(!u)return;
 const pts=winners.includes(a.pick)?c.points:0;
 const diff=pts-(u.chPoints?.[id]||0);
+if(cupAddChallenge(a.user,diff))cupChanged=true;
 batch.set(fs.doc('users/'+a.user),{total:inc(diff),cycle:inc(diff),season:seasonDelta(u,diff),chPoints:{[id]:pts}},{merge:true});
 });
+if(cupChanged)batch.set(fs.doc('config/main'),configData());
 batch.update(fs.doc('challenges/'+id),{status:'resolved',winners});
 await batch.commit();
 alert('Resultado salvo e pontos distribuídos!');
@@ -2037,14 +2035,15 @@ return {a,b,w,l:w===a?b:a,wo:true};
 }
 return {a,b};
 }
-const pa=R.pts?.[a]??0,pb=R.pts?.[b]??0;
+const ea=c.ch?.[key]?.[a]||0,eb=c.ch?.[key]?.[b]||0;
+const pa=(R.pts?.[a]??0)+ea,pb=(R.pts?.[b]??0)+eb;
 let w;
 if(pa!==pb)w=pa>pb?a:b;
 else{
 const ca=R.cyc?.[a]??0,cb=R.cyc?.[b]??0;
 w=ca!==cb?(ca>cb?a:b):(seedOf(a)<seedOf(b)?a:b);
 }
-return {a,b,pa,pb,w,l:w===a?b:a,tie:pa===pb};
+return {a,b,pa,pb,ea,eb,w,l:w===a?b:a,tie:pa===pb};
 };
 const qf=[[0,7],[1,6],[2,5],[3,4]].map(([i,j])=>play(seeds[i],seeds[j],'qf'));
 const sf=[play(qf[0].w,qf[3].w,'sf'),play(qf[1].w,qf[2].w,'sf')];
@@ -2089,6 +2088,18 @@ R.cyc[s]=(db.users[s]?.cycle||0)+(diffMap[s]||0);
 c.r=c.r||{};
 c.r[key]=R;
 cupSettle();
+}
+
+/* pontos de desafios contam para a próxima rodada da copa ainda não jogada */
+function cupAddChallenge(uid,diff){
+const c=db.cup;
+if(!c||!c.seeds||c.status==='done'||!diff||!c.seeds.includes(uid))return false;
+const key=['qf','sf','fin'][(c.gps||[]).length];
+if(!key)return false;
+c.ch=c.ch||{};
+c.ch[key]=c.ch[key]||{};
+c.ch[key][uid]=(c.ch[key][uid]||0)+diff;
+return true;
 }
 
 /* jogador expulso na copa: o adversário passa na hora (W.O.) */
@@ -2138,8 +2149,8 @@ return;
 const m=cupCompute(c);
 const gpLbl=i=>{const g=db.gps.find(x=>x.id===c.gps?.[i]);return g?g.name:(i+1)+'º GP da copa';};
 const nm=id=>id?`<span class="seed">${c.seeds.indexOf(id)+1}º</span>${ulink(c.names?.[id]||db.users[id]?.name||id)}${(c.out||[]).includes(id)?' <small class="muted">(expulso)</small>':''}`:'<span class="muted">A definir</span>';
-const side=(id,p,w)=>`<div class="side ${w&&id===w?'win':''}"><span>${nm(id)}</span><b>${p==null?'':p+' pts'}</b></div>`;
-const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w)}${side(x.b,x.pb,x.w)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}${x.wo?'<small class="muted">Vitória por W.O.: o adversário foi expulso.</small>':''}</div>`;
+const side=(id,p,w,e)=>`<div class="side ${w&&id===w?'win':''}"><span>${nm(id)}</span><b>${p==null?'':p+' pts'}${e?` <small class="muted">(desafios ${e>0?'+':''}${e})</small>`:''}</b></div>`;
+const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w,x.ea)}${side(x.b,x.pb,x.w,x.eb)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}${x.wo?'<small class="muted">Vitória por W.O.: o adversário foi expulso.</small>':''}</div>`;
 let html='';
 if(c.status==='done'&&m.fin.w){
 html+=`<div class="statbox" style="margin-bottom:12px"><p class="muted">CAMPEÃO DA COPA</p><div class="stat">🏆 ${ulink(c.names?.[m.fin.w]||db.users[m.fin.w]?.name||m.fin.w)}</div></div>`;
@@ -2149,6 +2160,49 @@ html+='<h3 style="margin-top:14px">Semifinais <small class="muted">· '+gpLbl(1)
 html+='<h3 style="margin-top:14px">Final e 3º lugar <small class="muted">· '+gpLbl(2)+'</small></h3>'+match(m.fin,'Final')+match(m.third,'Disputa de 3º lugar');
 cupBox.innerHTML=html;
 }
+
+/* ============ EQUIPE DO PILOTO / FORA DO GRID ============ */
+let drvSig='',drvOpen=false;
+function renderManageDrivers(){
+const teams=[...new Set([...Object.keys(db.colors||{}),...db.drivers.map(d=>d.team)])].sort((a,b)=>a.localeCompare(b));
+const sig=JSON.stringify([db.drivers.map(d=>[d.id,d.name,d.number,d.team,d.active,d.country||'']),teams]);
+if(sig===drvSig)return;
+drvSig=sig;
+const row=d=>`
+<div class="prow">
+<div style="flex:1;min-width:200px">${esc(d.name)} #${d.number}${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}</div>
+<select data-drv="${d.id}" style="width:auto;min-width:180px;margin:0">
+<option value="" ${d.active?'':'selected'}>Nenhuma (fora do grid)</option>
+${teams.map(t=>`<option value="${esc(t)}" ${d.active&&d.team===t?'selected':''}>${esc(t)}</option>`).join('')}
+<option value="__new">+ Outra equipe…</option>
+</select>
+<button onclick="openCountry(${d.id})">País</button>
+</div>`;
+const act=db.drivers.filter(d=>d.active),out=db.drivers.filter(d=>!d.active);
+manageDrivers.innerHTML=act.map(row).join('')+(out.length?`<details ${drvOpen?'open':''} ontoggle="drvOpen=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Pilotos sem equipe / fora do grid (${out.length})</summary>${out.map(row).join('')}</details>`:'');
+}
+function changeDriverTeam(id,v){
+if(!canMod())return;
+const d=db.drivers.find(x=>x.id===id);
+if(!d)return;
+if(v==='__new'){
+v=(prompt('Nome da nova equipe:')||'').trim();
+if(!v){drvSig='';renderManageDrivers();return;}
+if(!db.colors[v])db.colors[v]='#888888';
+}
+if(v===''){
+if(d.active&&!confirm('Tirar '+d.name+' do grid? Os palpites e os acertos dele continuam guardados, e ele pode voltar depois em qualquer equipe.')){drvSig='';renderManageDrivers();return;}
+d.active=false;
+}else{
+d.team=v;
+d.active=true;
+}
+persistConfig();
+}
+manageDrivers.addEventListener('change',e=>{
+const sel=e.target;
+if(sel.dataset&&sel.dataset.drv)changeDriverTeam(Number(sel.dataset.drv),sel.value);
+});
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
