@@ -369,15 +369,23 @@ td,th {
 
 <div class="panel modOnly hidden">
 <h2>Adicionar piloto</h2>
+<div id="newDrvPreview" class="statbox" style="margin-bottom:12px"></div>
 <label>Nome</label>
-<input id="driverName">
+<input id="driverName" placeholder="Ex.: Kimi Antonelli" oninput="renderDriverPreview()">
 <label>Número</label>
-<input id="driverNumber" type="number">
+<input id="driverNumber" type="number" inputmode="numeric" min="0" max="999" oninput="renderDriverPreview()">
 <label>Equipe</label>
-<input id="driverTeam">
-<label>Cor</label>
-<input id="driverColor" type="color">
-<button onclick="addDriver()">Adicionar piloto</button>
+<select id="driverTeamSel" onchange="driverTeamChanged()"></select>
+<div id="newTeamBox" class="hidden">
+<label>Nome da nova equipe</label>
+<input id="driverTeam" oninput="renderDriverPreview()">
+<label>Cor da nova equipe (dá para mudar depois em Cores das equipes)</label>
+<input id="driverColor" type="color" value="#888888" oninput="renderDriverPreview()">
+</div>
+<label>País (opcional)</label>
+<div><button id="newCountryBtn" onclick="openCountry(null,'n')">Escolher país</button></div>
+<button class="primary" onclick="addDriver()" style="margin-top:14px">Adicionar piloto</button>
+<h3 style="margin-top:22px">Pilotos cadastrados</h3>
 <div id="manageDrivers"></div>
 </div>
 
@@ -1043,6 +1051,7 @@ if(keep&&db.gps.some(g=>String(g.id)===keep))resultGP.value=keep;
 renderResultInputs();
 
 renderManageDrivers();
+refreshNewDrvTeams();
 
 let teams=[...new Set(db.drivers.map(d=>d.team))];
 
@@ -1268,24 +1277,39 @@ await batch.commit();
 function addDriver(){
 if(!canMod())return;
 
-let name=driverName.value.trim();
-let number=Number(driverNumber.value);
-let team=driverTeam.value.trim();
+const name=driverName.value.trim();
+const num=driverNumber.value===''?NaN:Math.round(Number(driverNumber.value));
+let team=driverTeamSel.value;
+const isNew=team==='__new';
+if(isNew)team=driverTeam.value.trim();
 
-if(!name||!team)return alert('Preencha os campos.');
+if(!name)return alert('Informe o nome do piloto.');
+if(!(num>=0&&num<=999))return alert('Informe o número do piloto (de 0 a 999).');
+if(!team)return alert('Escolha a equipe ou crie uma nova.');
 
-db.drivers.push({
-id:db.nextDriverId++,
-name,
-number,
-team,
-active:true
-});
+const dup=db.drivers.find(d=>d.name.toLowerCase()===name.toLowerCase());
+if(dup)return alert('Já existe um piloto com esse nome'+(dup.active?'':' (fora do grid)')+'. Use a lista abaixo para ajustar a equipe dele.');
 
-db.colors[team]=driverColor.value;
+if(isNew){
+const ex=allTeams().find(t=>t.toLowerCase()===team.toLowerCase());
+if(ex)team=ex;
+else db.colors[team]=driverColor.value;
+}
+
+const clash=db.drivers.find(d=>d.active&&d.number===num);
+if(clash&&!confirm(clash.name+' já usa o número '+num+'. Adicionar mesmo assim?'))return;
+
+const nd={id:db.nextDriverId++,name,number:num,team,active:true};
+if(newCountry)nd.country=newCountry;
+db.drivers.push(nd);
 
 persistConfig();
+
 driverName.value='';driverNumber.value='';driverTeam.value='';
+driverTeamSel.value='';driverColor.value='#888888';
+newTeamBox.classList.add('hidden');
+newCountry='';updateNewCountryBtn();
+renderDriverPreview();
 }
 
 function removeDriver(id){
@@ -1421,6 +1445,13 @@ if(b)setCountry(b.dataset.c);
 });
 function setCountry(code){
 if(!canMod()||cpDriver==null)return;
+if(cpDriver.t==='n'){
+newCountry=code||'';
+closeCountry();
+updateNewCountryBtn();
+renderDriverPreview();
+return;
+}
 const d=cpDriver.t==='g'?db.gps.find(x=>x.id===cpDriver.id):db.drivers.find(x=>x.id===cpDriver.id);
 if(!d)return;
 if(code)d.country=code;else delete d.country;
@@ -2162,9 +2193,42 @@ cupBox.innerHTML=html;
 }
 
 /* ============ EQUIPE DO PILOTO / FORA DO GRID ============ */
-let drvSig='',drvOpen=false;
+let drvSig='',drvOpen=false,newCountry='',newTeamsSig='';
+const allTeams=()=>[...new Set([...Object.keys(db.colors||{}),...db.drivers.map(d=>d.team)])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+function refreshNewDrvTeams(){
+const teams=allTeams();
+const sig=JSON.stringify(teams);
+if(sig!==newTeamsSig){
+const keep=driverTeamSel.value;
+newTeamsSig=sig;
+driverTeamSel.innerHTML='<option value="">Escolha a equipe…</option>'+teams.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')+'<option value="__new">+ Nova equipe…</option>';
+if(keep&&(keep==='__new'||teams.includes(keep)))driverTeamSel.value=keep;
+}
+renderDriverPreview();
+}
+function driverTeamChanged(){
+newTeamBox.classList.toggle('hidden',driverTeamSel.value!=='__new');
+renderDriverPreview();
+}
+function updateNewCountryBtn(){
+newCountryBtn.textContent=newCountry?flagEmoji(newCountry)+' '+cname(newCountry)+' (trocar)':'Escolher país';
+}
+function renderDriverPreview(){
+const name=driverName.value.trim();
+const num=driverNumber.value;
+const sel=driverTeamSel.value;
+const isNew=sel==='__new';
+const team=isNew?driverTeam.value.trim():sel;
+const color=isNew?driverColor.value:(db.colors[team]||'#888888');
+newDrvPreview.innerHTML=`<p class="muted" style="margin:0 0 6px">PRÉVIA</p>
+<div class="prow" style="border:0;padding:0;flex-wrap:nowrap">
+<i class="swatch" style="background:${esc(color)};flex:none"></i>
+<div><b>${esc(name||'Nome do piloto')}</b> #${num===''?'—':esc(num)}<br>
+<span class="muted">${esc(team||'Escolha a equipe')}</span>${newCountry?' · '+flagHtml(newCountry)+esc(cname(newCountry)):''}</div>
+</div>`;
+}
 function renderManageDrivers(){
-const teams=[...new Set([...Object.keys(db.colors||{}),...db.drivers.map(d=>d.team)])].sort((a,b)=>a.localeCompare(b));
+const teams=allTeams();
 const sig=JSON.stringify([db.drivers.map(d=>[d.id,d.name,d.number,d.team,d.active,d.country||'']),teams]);
 if(sig===drvSig)return;
 drvSig=sig;
@@ -2176,10 +2240,22 @@ const row=d=>`
 ${teams.map(t=>`<option value="${esc(t)}" ${d.active&&d.team===t?'selected':''}>${esc(t)}</option>`).join('')}
 <option value="__new">+ Outra equipe…</option>
 </select>
+<button onclick="editNumber(${d.id})">Nº</button>
 <button onclick="openCountry(${d.id})">País</button>
 </div>`;
 const act=db.drivers.filter(d=>d.active),out=db.drivers.filter(d=>!d.active);
 manageDrivers.innerHTML=act.map(row).join('')+(out.length?`<details ${drvOpen?'open':''} ontoggle="drvOpen=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Pilotos sem equipe / fora do grid (${out.length})</summary>${out.map(row).join('')}</details>`:'');
+}
+function editNumber(id){
+if(!canMod())return;
+const d=db.drivers.find(x=>x.id===id);
+if(!d)return;
+const v=prompt('Novo número de '+d.name+':',d.number);
+if(v===null)return;
+const n=Math.round(Number(String(v).replace(',','.')));
+if(!(n>=0&&n<=999))return alert('Informe um número entre 0 e 999.');
+d.number=n;
+persistConfig();
 }
 function changeDriverTeam(id,v){
 if(!canMod())return;
