@@ -278,7 +278,7 @@ td,th {
 <section id="view-copa" class="view hidden">
 <div class="panel">
 <h2>🏆 A Copa</h2>
-<p class="muted">Mata-mata durante o ciclo. Entram os 8 melhores do ranking geral do ciclo anterior, com chaves 1º x 8º, 2º x 7º, 3º x 6º e 4º x 5º. As quartas valem o 1º GP da copa, as semifinais o 2º, e a final (com disputa de 3º lugar) o 3º. Vence quem fizer mais pontos naquele GP. Em caso de empate, passa quem estava na frente na tabela do ciclo; se persistir, o melhor cabeça de chave.</p>
+<p class="muted">Mata-mata durante o ciclo. Entram os 8 melhores do ranking geral do ciclo anterior, com chaves 1º x 8º, 2º x 7º, 3º x 6º e 4º x 5º. As quartas valem o 1º GP da copa, as semifinais o 2º, e a final (com disputa de 3º lugar) o 3º. Vence quem fizer mais pontos naquele GP. Em caso de empate, passa quem estava na frente na tabela do ciclo; se persistir, o melhor cabeça de chave. Se um jogador for expulso, o adversário passa na hora.</p>
 <div id="cupBox"></div>
 </div>
 </section>
@@ -358,13 +358,6 @@ td,th {
 <h2>Encerrar ciclo de três GPs</h2>
 <button class="primary" onclick="closeCycle()">Encerrar ciclo</button>
 <p id="cycleStatus"></p>
-</div>
-
-<div class="panel modOnly hidden">
-<h2>Copa</h2>
-<p class="muted" id="cupInfo"></p>
-<p class="muted">Sorteia 8 jogadores e monta a copa agora. As quartas valem o próximo GP que você registrar, as semifinais o seguinte, e a final com o 3º lugar o terceiro. Os 8 sorteados são organizados pela posição atual no ciclo (1º x 8º, 2º x 7º...).</p>
-<button class="primary" onclick="createRandomCup()">Sortear 8 jogadores e criar copa</button>
 </div>
 
 <div class="panel modOnly hidden">
@@ -582,7 +575,8 @@ cycleYear:null,
 cycleCounts:{},
 trophies:[],
 cup:null,
-seasonInit:false
+seasonInit:false,
+cupBootstrap:false
 };
 }
 
@@ -651,7 +645,8 @@ cycleYear:db.cycleYear||null,
 cycleCounts:db.cycleCounts||{},
 trophies:db.trophies||[],
 cup:db.cup||null,
-seasonInit:!!db.seasonInit
+seasonInit:!!db.seasonInit,
+cupBootstrap:!!db.cupBootstrap
 };
 }
 async function persistConfig(){
@@ -809,7 +804,7 @@ app.classList.remove('hidden');
 applyRole();
 renderAll();
 checkGpDone();
-migrateSeason();
+migrateSeason().finally(bootstrapCup);
 }
 
 function activeDrivers(){
@@ -849,7 +844,6 @@ myTitles.textContent=(user().titlesA||0)+(user().titlesB||0);
 mySeason.textContent=S(user());
 myTotal.textContent=user().total;
 seasonInfo.textContent='Temporada atual: '+(db.seasonYear||2026);
-cupInfo.textContent=db.cup?('Copa '+(db.cup.status==='done'?'encerrada.':'em andamento ('+((db.cup.gps||[]).length)+' de 3 rodadas jogadas).')):'Nenhuma copa em andamento.';
 
 renderBrand();
 renderBets();
@@ -1267,6 +1261,7 @@ if(!confirm('Remover '+target.name+'?'))return;
 try{
 const batch=fs.batch();
 batch.delete(fs.doc('users/'+id));
+if(cupExpel(id,target.name))batch.set(fs.doc('config/main'),configData());
 const bs=await fs.collection('bets').where('user','==',id).get();
 bs.docs.forEach(d=>batch.delete(d.ref));
 const as=await fs.collection('answers').where('user','==',id).get();
@@ -2027,27 +2022,21 @@ alert('Temporada '+year+' encerrada! Campeão: '+arr[0].u.name+'.');
 }
 
 /* ----- copa ----- */
-async function createRandomCup(){
-if(!canMod())return;
-const ids=Object.keys(db.users);
-if(ids.length<8)return alert('São necessários pelo menos 8 jogadores. Hoje há '+ids.length+'.');
-if(db.cup&&db.cup.status==='running'&&!confirm('Já existe uma copa em andamento. Substituir por uma nova?'))return;
-for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
-const seeds=ids.slice(0,8).sort((a,b)=>{
-const x=db.users[a],y=db.users[b];
-return y.cycle-x.cycle||y.total-x.total;
-});
-db.cup={seeds,r:{},gps:[],status:'running'};
-await persistConfig();
-alert('Copa criada! Sorteados: '+seeds.map((id,i)=>(i+1)+'º '+db.users[id].name).join(', ')+'.');
-}
 function cupCompute(c){
 const seeds=c.seeds,r=c.r||{};
 const seedOf=id=>seeds.indexOf(id)+1;
+const out=c.out||[];
 const play=(a,b,key)=>{
 if(!a||!b)return {a:a||null,b:b||null};
 const R=r[key];
-if(!R)return {a,b};
+if(!R){
+const oa=out.includes(a),ob=out.includes(b);
+if(oa||ob){
+const w=oa&&!ob?b:(ob&&!oa?a:(seedOf(a)<seedOf(b)?a:b));
+return {a,b,w,l:w===a?b:a,wo:true};
+}
+return {a,b};
+}
 const pa=R.pts?.[a]??0,pb=R.pts?.[b]??0;
 let w;
 if(pa!==pb)w=pa>pb?a:b;
@@ -2064,6 +2053,27 @@ const third=play(sf[0].l,sf[1].l,'fin');
 return {qf,sf,fin,third};
 }
 
+function cupSettle(){
+const c=db.cup;
+if(!c||!c.seeds)return false;
+if(!c.label){
+const y=db.cycleYear||db.seasonYear||2026;
+c.label={n:(db.cycleCounts?.[y]||0)+1,year:y};
+}
+const m=cupCompute(c);
+const {n,year}=c.label;
+const ck=year+'-'+n;
+db.trophies=(db.trophies||[]).filter(t=>!(t.t==='cup'&&t.ck===ck));
+if(m.fin.w&&m.third.w){
+c.status='done';
+const nm=id=>c.names?.[id]||db.users[id]?.name||id;
+[[1,m.fin.w],[2,m.fin.l],[3,m.third.w]].forEach(([place,id])=>{
+db.trophies.push({t:'cup',place,u:id,name:nm(id),n,year,ck});
+});
+}else c.status='running';
+return true;
+}
+
 function cupRegister(gpId,ptsMap,diffMap,isNew){
 const c=db.cup;
 if(!c||!c.seeds)return;
@@ -2071,10 +2081,6 @@ c.gps=c.gps||[];
 if(isNew&&!c.gps.includes(gpId)&&c.gps.length<3)c.gps.push(gpId);
 const key=['qf','sf','fin'][c.gps.indexOf(gpId)];
 if(!key)return;
-if(!c.label){
-const y=db.cycleYear||db.seasonYear||2026;
-c.label={n:(db.cycleCounts?.[y]||0)+1,year:y};
-}
 const R={pts:{},cyc:{}};
 c.seeds.forEach(s=>{
 R.pts[s]=ptsMap[s]??0;
@@ -2082,17 +2088,45 @@ R.cyc[s]=(db.users[s]?.cycle||0)+(diffMap[s]||0);
 });
 c.r=c.r||{};
 c.r[key]=R;
-const m=cupCompute(c);
-const {n,year}=c.label;
-const ck=year+'-'+n;
-db.trophies=(db.trophies||[]).filter(t=>!(t.t==='cup'&&t.ck===ck));
-if(m.fin.w&&m.third.w){
-c.status='done';
-const nm=id=>db.users[id]?.name||id;
-[[1,m.fin.w],[2,m.fin.l],[3,m.third.w]].forEach(([place,id])=>{
-db.trophies.push({t:'cup',place,u:id,name:nm(id),n,year,ck});
+cupSettle();
+}
+
+/* jogador expulso na copa: o adversário passa na hora (W.O.) */
+function cupExpel(id,name){
+const c=db.cup;
+if(!c||!c.seeds||!c.seeds.includes(id)||c.status==='done')return false;
+c.out=[...new Set([...(c.out||[]),id])];
+c.names={...(c.names||{}),[id]:name||id};
+cupSettle();
+return true;
+}
+
+/* copa do ciclo atual (uma única vez): 8 sorteados, quartas decididas por desempate */
+async function bootstrapCup(){
+if(!canMod()||db.cupBootstrap)return;
+try{
+if(!db.cup||!db.cup.seeds){
+const ids=Object.keys(db.users);
+if(ids.length<8)return;
+for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+const seeds=ids.slice(0,8).sort((a,b)=>{
+const x=db.users[a],y=db.users[b];
+return y.cycle-x.cycle||y.total-x.total;
 });
-}else c.status='running';
+db.cup={seeds,r:{},gps:[],status:'running',names:Object.fromEntries(seeds.map(id=>[id,db.users[id].name]))};
+}
+const c=db.cup;
+if(!c.r?.qf&&!(c.gps||[]).length){
+const R={pts:{},cyc:{}};
+c.seeds.forEach(s=>{R.pts[s]=0;R.cyc[s]=db.users[s]?.cycle||0;});
+c.r=c.r||{};
+c.r.qf=R;
+c.gps=[db.cycleGPs[0]??null];
+}
+cupSettle();
+db.cupBootstrap=true;
+await persistConfig();
+}catch(e){db.cupBootstrap=false;}
 }
 
 function renderCup(){
@@ -2103,12 +2137,12 @@ return;
 }
 const m=cupCompute(c);
 const gpLbl=i=>{const g=db.gps.find(x=>x.id===c.gps?.[i]);return g?g.name:(i+1)+'º GP da copa';};
-const nm=id=>id?`<span class="seed">${c.seeds.indexOf(id)+1}º</span>${ulink(db.users[id]?.name||id)}`:'<span class="muted">A definir</span>';
+const nm=id=>id?`<span class="seed">${c.seeds.indexOf(id)+1}º</span>${ulink(c.names?.[id]||db.users[id]?.name||id)}${(c.out||[]).includes(id)?' <small class="muted">(expulso)</small>':''}`:'<span class="muted">A definir</span>';
 const side=(id,p,w)=>`<div class="side ${w&&id===w?'win':''}"><span>${nm(id)}</span><b>${p==null?'':p+' pts'}</b></div>`;
-const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w)}${side(x.b,x.pb,x.w)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}</div>`;
+const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w)}${side(x.b,x.pb,x.w)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}${x.wo?'<small class="muted">Vitória por W.O.: o adversário foi expulso.</small>':''}</div>`;
 let html='';
 if(c.status==='done'&&m.fin.w){
-html+=`<div class="statbox" style="margin-bottom:12px"><p class="muted">CAMPEÃO DA COPA</p><div class="stat">🏆 ${ulink(db.users[m.fin.w]?.name||m.fin.w)}</div></div>`;
+html+=`<div class="statbox" style="margin-bottom:12px"><p class="muted">CAMPEÃO DA COPA</p><div class="stat">🏆 ${ulink(c.names?.[m.fin.w]||db.users[m.fin.w]?.name||m.fin.w)}</div></div>`;
 }
 html+='<h3>Quartas de final <small class="muted">· '+gpLbl(0)+'</small></h3>'+m.qf.map((x,i)=>match(x,'Jogo '+(i+1))).join('');
 html+='<h3 style="margin-top:14px">Semifinais <small class="muted">· '+gpLbl(1)+'</small></h3>'+m.sf.map((x,i)=>match(x,'Semifinal '+(i+1))).join('');
