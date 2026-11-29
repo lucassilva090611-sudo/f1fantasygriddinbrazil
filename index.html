@@ -337,6 +337,16 @@ td,th {
 <button class="primary" onclick="saveMoves()">Salvar</button>
 </div>
 
+<div class="panel headOnly hidden">
+<h2>Ajustar pontos</h2>
+<p class="muted">Adicione ou remova pontos de um jogador (presente ou penalidade). Use número positivo para adicionar e negativo para remover. Os pontos entram no ciclo e no total: no fim do ciclo o ciclo zera, e o total continua.</p>
+<label>Jogador</label>
+<select id="adjUser"></select>
+<label>Pontos (ex.: 5 ou -5)</label>
+<input id="adjPts" type="number" step="1">
+<button class="primary" onclick="adjustPoints()">Aplicar</button>
+</div>
+
 <div class="panel modOnly hidden">
 <h2>Encerrar ciclo de três GPs</h2>
 <button class="primary" onclick="closeCycle()">Encerrar ciclo</button>
@@ -402,6 +412,21 @@ td,th {
 <h2>📷 Fotos dos pilotos e das equipes</h2>
 <p class="muted">Escolha a imagem na galeria. Ela aparece para todos os usuários.</p>
 <div id="photoAdmin"></div>
+</div>
+
+<div class="panel headOnly hidden">
+<h2>Ajustar pontos (penalidades e presentes)</h2>
+<p class="muted">Use número positivo para dar pontos e negativo para remover.</p>
+<label>Usuário</label>
+<select id="adjUser"></select>
+<label>Pontos (ex.: 10 ou -5)</label>
+<input id="adjPoints" type="number" step="1">
+<label>Motivo (opcional)</label>
+<input id="adjReason" placeholder="Ex.: penalidade por palpite fora do prazo">
+<label class="chk"><input id="adjCycle" type="checkbox" checked> Aplicar também nos pontos do ciclo</label>
+<button class="primary" onclick="applyAdjust()">Aplicar</button>
+<h3 style="margin-top:16px">Últimos ajustes</h3>
+<div id="adjList"></div>
 </div>
 
 <div class="panel modOnly hidden">
@@ -535,7 +560,7 @@ return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:
 }
 
 /* db = espelho em memória do que está no Firebase */
-let db={users:{},bets:{},photos:{},challenges:[],answers:{},...defaults()};
+let db={users:{},bets:{},photos:{},challenges:[],answers:{},adjustments:[],...defaults()};
 let fs=null;
 let me='';
 let unsubs=[];
@@ -663,7 +688,7 @@ function logout(msg){
 unsubs.forEach(u=>{try{u()}catch(e){}});
 unsubs=[];
 me='';started=false;loaded={u:false,c:false};
-db.users={};db.bets={};db.challenges=[];db.answers={};
+db.users={};db.bets={};db.challenges=[];db.answers={};db.adjustments=[];
 draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';chAdmSig='';chBuildSig='';
 gpDoneShown=false;
 saveSession(null);
@@ -693,6 +718,10 @@ afterData();
 },()=>{}));
 unsubs.push(fs.collection('challenges').onSnapshot(s=>{
 db.challenges=s.docs.map(d=>({id:d.id,...d.data()}));
+afterData();
+},()=>{}));
+if(me===HEAD_ID)unsubs.push(fs.collection('adjustments').onSnapshot(s=>{
+db.adjustments=s.docs.map(d=>({id:d.id,...d.data()}));
 afterData();
 },()=>{}));
 unsubs.push(fs.collection('answers').where('user','==',me).onSnapshot(s=>{
@@ -1010,6 +1039,17 @@ teamColors.innerHTML=teams.map(t=>`
 if(document.activeElement!==promoteCount)promoteCount.value=db.promoteN??4;
 if(document.activeElement!==relegateCount)relegateCount.value=db.relegateN??4;
 
+{
+const ak=adjUser.value;
+const opts=Object.entries(db.users).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,u])=>`<option value="${id}">${esc(u.name)}</option>`).join('');
+if(adjUser.dataset.sig!==opts){
+adjUser.innerHTML=opts;
+adjUser.dataset.sig=opts;
+if(ak)adjUser.value=ak;
+}
+}
+
+renderAdjust();
 renderChallengeAdmin();
 
 promoteUser.innerHTML=Object.entries(db.users)
@@ -1819,6 +1859,52 @@ function podiumBonus(picks,result){
 const actual=new Set(Object.entries(result).filter(([d,p])=>p<=3).map(([d])=>d));
 const hit=Object.entries(picks).filter(([d,p])=>p<=3&&actual.has(d)).map(([d])=>Number(d));
 return {k:hit.length,bonus:PODIUM_PTS[hit.length]||0,drivers:hit};
+}
+
+/* ============ AJUSTAR PONTOS (moderador-chefe) ============ */
+function renderAdjust(){
+if(!isHead())return;
+const keep=adjUser.value;
+adjUser.innerHTML=Object.entries(db.users).map(([id,u])=>`<option value="${id}">${esc(u.name)}</option>`).join('');
+if(keep&&db.users[keep])adjUser.value=keep;
+const l=[...db.adjustments].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,10);
+adjList.innerHTML=l.length?l.map(a=>`<p class="muted">${new Date(a.ts).toLocaleDateString('pt-BR')} · <b>${esc(a.name)}</b> ${a.pts>0?'+':''}${a.pts} pts${a.cycle?'':' (só no total)'}${a.reason?' — '+esc(a.reason):''}</p>`).join(''):'<p class="muted">Nenhum ajuste ainda.</p>';
+}
+async function applyAdjust(){
+if(!isHead())return;
+const id=adjUser.value;
+const pts=Math.trunc(Number(adjPoints.value));
+const reason=adjReason.value.trim();
+const u=db.users[id];
+if(!u)return alert('Escolha um usuário.');
+if(!pts)return alert('Informe uma quantidade de pontos diferente de zero (negativo para penalidade).');
+if(!confirm((pts>0?'Dar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'?'))return;
+try{
+const batch=fs.batch();
+const upd={total:inc(pts)};
+if(adjCycle.checked)upd.cycle=inc(pts);
+batch.set(fs.doc('users/'+id),upd,{merge:true});
+batch.set(fs.collection('adjustments').doc(),{user:id,name:u.name,pts,reason,cycle:adjCycle.checked,by:me,ts:Date.now()});
+await batch.commit();
+adjPoints.value='';adjReason.value='';
+alert('Pontos ajustados!');
+}catch(e){alert('Erro ao ajustar. Tente novamente.');}
+}
+
+/* ============ AJUSTAR PONTOS (moderador-chefe) ============ */
+async function adjustPoints(){
+if(!isHead())return;
+const id=adjUser.value;
+const u=db.users[id];
+const pts=Math.round(Number(adjPts.value));
+if(!u)return alert('Escolha um jogador.');
+if(!pts)return alert('Informe um número diferente de zero (positivo adiciona, negativo remove).');
+if(!confirm((pts>0?'Adicionar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'? Vale para o ciclo e para o total.'))return;
+try{
+await fs.doc('users/'+id).set({total:inc(pts),cycle:inc(pts)},{merge:true});
+adjPts.value='';
+alert('Pontos ajustados!');
+}catch(e){alert('Erro ao ajustar os pontos.');}
 }
 
 /* ============ início ============ */
