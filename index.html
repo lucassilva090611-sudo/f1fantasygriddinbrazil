@@ -406,11 +406,16 @@ td,th {
 
 <div class="panel headOnly hidden">
 <h2>Ajustar pontos (penalidades e presentes)</h2>
-<p class="muted">Use número positivo para dar pontos e negativo para remover. Os pontos sempre entram no ciclo e no total: no fim do ciclo o ciclo zera, e o total continua.</p>
+<p class="muted">Escolha se quer dar ou remover pontos e digite a quantidade. Os pontos sempre entram no ciclo e no total: no fim do ciclo o ciclo zera, e o total continua.</p>
 <label>Usuário</label>
 <select id="adjUser"></select>
-<label>Pontos (ex.: 10 ou -5)</label>
-<input id="adjPoints" type="number" step="1">
+<label>O que fazer</label>
+<select id="adjSign">
+<option value="+">➕ Dar pontos (presente)</option>
+<option value="-">➖ Remover pontos (penalidade)</option>
+</select>
+<label>Quantidade de pontos (ex.: 10)</label>
+<input id="adjPoints" type="number" inputmode="numeric" step="1" min="1">
 <label>Motivo (opcional)</label>
 <input id="adjReason" placeholder="Ex.: penalidade por palpite fora do prazo">
 <button class="primary" onclick="applyAdjust()">Aplicar</button>
@@ -1851,11 +1856,12 @@ adjList.innerHTML=l.length?l.map(a=>`<p class="muted">${new Date(a.ts).toLocaleD
 async function applyAdjust(){
 if(!isHead())return;
 const id=adjUser.value;
-const pts=Math.trunc(Number(adjPoints.value));
+const raw=Math.abs(Math.trunc(Number(adjPoints.value)))||0;
+const pts=adjSign.value==='-'?-raw:raw;
 const reason=adjReason.value.trim();
 const u=db.users[id];
 if(!u)return alert('Escolha um usuário.');
-if(!pts)return alert('Informe uma quantidade de pontos diferente de zero (negativo para penalidade).');
+if(!pts)return alert('Informe uma quantidade de pontos maior que zero.');
 if(!confirm((pts>0?'Dar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'?'))return;
 try{
 const batch=fs.batch();
