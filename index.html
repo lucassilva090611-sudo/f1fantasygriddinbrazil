@@ -337,16 +337,6 @@ td,th {
 <button class="primary" onclick="saveMoves()">Salvar</button>
 </div>
 
-<div class="panel headOnly hidden">
-<h2>Ajustar pontos</h2>
-<p class="muted">Adicione ou remova pontos de um jogador (presente ou penalidade). Use número positivo para adicionar e negativo para remover. Os pontos entram no ciclo e no total: no fim do ciclo o ciclo zera, e o total continua.</p>
-<label>Jogador</label>
-<select id="adjUser"></select>
-<label>Pontos (ex.: 5 ou -5)</label>
-<input id="adjPts" type="number" step="1">
-<button class="primary" onclick="adjustPoints()">Aplicar</button>
-</div>
-
 <div class="panel modOnly hidden">
 <h2>Encerrar ciclo de três GPs</h2>
 <button class="primary" onclick="closeCycle()">Encerrar ciclo</button>
@@ -702,7 +692,7 @@ function listen(){
 const fail=()=>{authMsg.textContent='Erro ao carregar os dados.';};
 unsubs.push(fs.collection('users').onSnapshot(s=>{
 db.users={};
-s.docs.forEach(d=>db.users[d.id]=d.data());
+s.docs.forEach(d=>{const x=d.data();if(x&&x.name&&x.hash)db.users[d.id]=x;});
 loaded.u=true;afterData();
 },fail));
 unsubs.push(fs.doc('config/main').onSnapshot(d=>{
@@ -1038,17 +1028,6 @@ teamColors.innerHTML=teams.map(t=>`
 
 if(document.activeElement!==promoteCount)promoteCount.value=db.promoteN??4;
 if(document.activeElement!==relegateCount)relegateCount.value=db.relegateN??4;
-
-{
-const ak=adjUser.value;
-const opts=Object.entries(db.users).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,u])=>`<option value="${id}">${esc(u.name)}</option>`).join('');
-if(adjUser.dataset.sig!==opts){
-adjUser.innerHTML=opts;
-adjUser.dataset.sig=opts;
-if(ak)adjUser.value=ak;
-}
-}
-
 renderAdjust();
 renderChallengeAdmin();
 
@@ -1865,7 +1844,7 @@ return {k:hit.length,bonus:PODIUM_PTS[hit.length]||0,drivers:hit};
 function renderAdjust(){
 if(!isHead())return;
 const keep=adjUser.value;
-adjUser.innerHTML=Object.entries(db.users).map(([id,u])=>`<option value="${id}">${esc(u.name)}</option>`).join('');
+adjUser.innerHTML=Object.entries(db.users).map(([id,u])=>`<option value="${id}">${esc(u.name||id)}</option>`).join('');
 if(keep&&db.users[keep])adjUser.value=keep;
 const l=[...db.adjustments].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,10);
 adjList.innerHTML=l.length?l.map(a=>`<p class="muted">${new Date(a.ts).toLocaleDateString('pt-BR')} · <b>${esc(a.name)}</b> ${a.pts>0?'+':''}${a.pts} pts${a.cycle?'':' (só no total)'}${a.reason?' — '+esc(a.reason):''}</p>`).join(''):'<p class="muted">Nenhum ajuste ainda.</p>';
@@ -1889,22 +1868,6 @@ await batch.commit();
 adjPoints.value='';adjReason.value='';
 alert('Pontos ajustados!');
 }catch(e){alert('Erro ao ajustar. Tente novamente.');}
-}
-
-/* ============ AJUSTAR PONTOS (moderador-chefe) ============ */
-async function adjustPoints(){
-if(!isHead())return;
-const id=adjUser.value;
-const u=db.users[id];
-const pts=Math.round(Number(adjPts.value));
-if(!u)return alert('Escolha um jogador.');
-if(!pts)return alert('Informe um número diferente de zero (positivo adiciona, negativo remove).');
-if(!confirm((pts>0?'Adicionar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'? Vale para o ciclo e para o total.'))return;
-try{
-await fs.doc('users/'+id).set({total:inc(pts),cycle:inc(pts)},{merge:true});
-adjPts.value='';
-alert('Pontos ajustados!');
-}catch(e){alert('Erro ao ajustar os pontos.');}
 }
 
 /* ============ início ============ */
