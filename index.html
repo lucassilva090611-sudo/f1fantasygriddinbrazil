@@ -406,14 +406,13 @@ td,th {
 
 <div class="panel headOnly hidden">
 <h2>Ajustar pontos (penalidades e presentes)</h2>
-<p class="muted">Use número positivo para dar pontos e negativo para remover.</p>
+<p class="muted">Use número positivo para dar pontos e negativo para remover. Os pontos sempre entram no ciclo e no total: no fim do ciclo o ciclo zera, e o total continua.</p>
 <label>Usuário</label>
 <select id="adjUser"></select>
 <label>Pontos (ex.: 10 ou -5)</label>
 <input id="adjPoints" type="number" step="1">
 <label>Motivo (opcional)</label>
 <input id="adjReason" placeholder="Ex.: penalidade por palpite fora do prazo">
-<label class="chk"><input id="adjCycle" type="checkbox" checked> Aplicar também nos pontos do ciclo</label>
 <button class="primary" onclick="applyAdjust()">Aplicar</button>
 <h3 style="margin-top:16px">Últimos ajustes</h3>
 <div id="adjList"></div>
@@ -1860,10 +1859,9 @@ if(!pts)return alert('Informe uma quantidade de pontos diferente de zero (negati
 if(!confirm((pts>0?'Dar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'?'))return;
 try{
 const batch=fs.batch();
-const upd={total:inc(pts)};
-if(adjCycle.checked)upd.cycle=inc(pts);
+const upd={total:inc(pts),cycle:inc(pts)};
 batch.set(fs.doc('users/'+id),upd,{merge:true});
-batch.set(fs.collection('adjustments').doc(),{user:id,name:u.name,pts,reason,cycle:adjCycle.checked,by:me,ts:Date.now()});
+batch.set(fs.collection('adjustments').doc(),{user:id,name:u.name,pts,reason,cycle:true,by:me,ts:Date.now()});
 await batch.commit();
 adjPoints.value='';adjReason.value='';
 alert('Pontos ajustados!');
