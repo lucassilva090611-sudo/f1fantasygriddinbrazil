@@ -114,6 +114,14 @@ td,th {
 .dot {display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .dot.up {background:#2f80ff;box-shadow:0 0 6px #2f80ff}
 .dot.down {background:#e10600;box-shadow:0 0 6px #e10600}
+.rt th {font-size:11px;letter-spacing:.5px;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+.rt td.num,.rt th.num {text-align:right;font-variant-numeric:tabular-nums}
+.rt tr.me td {background:rgba(225,6,0,.12)}
+.series {grid-template-columns:repeat(auto-fit,minmax(310px,1fr))}
+.match {border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#0c1422}
+.side {display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.side.win {color:var(--good);font-weight:700}
+.seed {display:inline-block;min-width:26px;color:var(--muted);font-size:12px}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -184,18 +192,11 @@ td,th {
 <img id="raceTrack" class="track hidden" alt="Traçado do circuito">
 
 <div class="grid">
-<div class="statbox">
-<p class="muted">SUA DIVISÃO</p>
-<div id="myDivision" class="stat">B</div>
-</div>
-<div class="statbox">
-<p class="muted">PONTOS NO CICLO</p>
-<div id="myPoints" class="stat">0</div>
-</div>
-<div class="statbox">
-<p class="muted">TÍTULOS</p>
-<div id="myTitles" class="stat">0</div>
-</div>
+<div class="statbox"><p class="muted">SUA DIVISÃO</p><div id="myDivision" class="stat">B</div></div>
+<div class="statbox"><p class="muted">PONTOS NO CICLO</p><div id="myPoints" class="stat">0</div></div>
+<div class="statbox"><p class="muted">PONTOS NA TEMPORADA</p><div id="mySeason" class="stat">0</div></div>
+<div class="statbox"><p class="muted">PONTOS TOTAIS</p><div id="myTotal" class="stat">0</div></div>
+<div class="statbox"><p class="muted">TÍTULOS</p><div id="myTitles" class="stat">0</div></div>
 </div>
 </section>
 
@@ -203,8 +204,10 @@ td,th {
 <button onclick="showTab('apostar')">Apostar</button>
 <button onclick="showTab('desafios')">Desafios</button>
 <button onclick="showTab('ranking')">Ranking</button>
+<button onclick="showTab('copa')">Copa</button>
+<button onclick="showTab('alltime')">All-time</button>
 <button onclick="showTab('pilotos')">Pilotos</button>
-<button onclick="showTab('campeoes')">Campeões</button>
+<button onclick="showTab('campeoes')">Troféus</button>
 <button id="adminTab" class="hidden" onclick="showTab('admin')">Administração</button>
 </nav>
 
@@ -239,17 +242,17 @@ td,th {
 
 <section id="view-ranking" class="view hidden">
 <div class="panel">
-<h2>Ranking geral</h2>
-<p id="zoneLegend" class="muted"></p>
+<h2>🌍 Classificação geral da temporada <span id="seasonYearLbl"></span></h2>
+<p class="muted">Esta é a tabela que decide o campeão da temporada. Soma os pontos de todas as séries desde o último encerramento de temporada.</p>
 <div style="overflow:auto">
-<table>
+<table class="rt">
 <thead>
 <tr>
 <th>#</th>
 <th>Usuário</th>
-<th>Divisão</th>
-<th>Ciclo</th>
-<th>Total</th>
+<th class="num">Temp.</th>
+<th class="num">Ciclo</th>
+<th class="num">Total</th>
 </tr>
 </thead>
 <tbody id="rankingRows"></tbody>
@@ -258,16 +261,10 @@ td,th {
 </div>
 
 <div class="panel">
-<div class="grid">
-<div>
-<h2>Série A</h2>
-<div id="rankA"></div>
-</div>
-<div>
-<h2>Série B</h2>
-<div id="rankB"></div>
-</div>
-</div>
+<h2>🏁 Classificação do ciclo por série</h2>
+<p class="muted">As séries valem para o ciclo e definem quem sobe e quem cai ao encerrá-lo.</p>
+<p id="zoneLegend" class="muted"></p>
+<div id="seriesBox" class="grid series"></div>
 </div>
 </section>
 
@@ -278,19 +275,39 @@ td,th {
 </div>
 </section>
 
+<section id="view-copa" class="view hidden">
+<div class="panel">
+<h2>🏆 A Copa</h2>
+<p class="muted">Mata-mata durante o ciclo. Entram os 8 melhores do ranking geral do ciclo anterior, com chaves 1º x 8º, 2º x 7º, 3º x 6º e 4º x 5º. As quartas valem o 1º GP da copa, as semifinais o 2º, e a final (com disputa de 3º lugar) o 3º. Vence quem fizer mais pontos naquele GP. Em caso de empate, passa quem estava na frente na tabela do ciclo; se persistir, o melhor cabeça de chave.</p>
+<div id="cupBox"></div>
+</div>
+</section>
+
+<section id="view-alltime" class="view hidden">
+<div class="panel">
+<h2>📈 All-time</h2>
+<p class="muted">Quem mais pontuou na história do jogo.</p>
+<div style="overflow:auto">
+<table class="rt">
+<thead>
+<tr>
+<th>#</th>
+<th>Usuário</th>
+<th class="num">Total</th>
+<th class="num">Desde</th>
+<th class="num">Palpites</th>
+</tr>
+</thead>
+<tbody id="allTimeRows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
 <section id="view-campeoes" class="view hidden">
 <div class="panel">
-<h2>🏆 Sala dos campeões</h2>
-<div class="grid">
-<div>
-<h3>Campeões da Série A</h3>
-<div id="champA"></div>
-</div>
-<div>
-<h3>Campeões da Série B</h3>
-<div id="champB"></div>
-</div>
-</div>
+<h2>🏆 Sala de troféus</h2>
+<div id="trophyRoom"></div>
 </div>
 </section>
 
@@ -341,6 +358,20 @@ td,th {
 <h2>Encerrar ciclo de três GPs</h2>
 <button class="primary" onclick="closeCycle()">Encerrar ciclo</button>
 <p id="cycleStatus"></p>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Copa</h2>
+<p class="muted" id="cupInfo"></p>
+<p class="muted">Sorteia 8 jogadores e monta a copa agora. As quartas valem o próximo GP que você registrar, as semifinais o seguinte, e a final com o 3º lugar o terceiro. Os 8 sorteados são organizados pela posição atual no ciclo (1º x 8º, 2º x 7º...).</p>
+<button class="primary" onclick="createRandomCup()">Sortear 8 jogadores e criar copa</button>
+</div>
+
+<div class="panel modOnly hidden">
+<h2>Encerrar temporada</h2>
+<p class="muted" id="seasonInfo"></p>
+<p class="muted">Define o campeão geral (o melhor da tabela geral da temporada) e zera os pontos da temporada. Não mexe nos pontos do ciclo nem no total.</p>
+<button class="primary" onclick="closeSeason()">Encerrar temporada</button>
 </div>
 
 <div class="panel modOnly hidden">
@@ -545,12 +576,18 @@ cycleNo:1,
 champions:{A:[],B:[]},
 nextDriverId:23,
 promoteN:4,
-relegateN:4
+relegateN:4,
+seasonYear:2026,
+cycleYear:null,
+cycleCounts:{},
+trophies:[],
+cup:null,
+seasonInit:false
 };
 }
 
 function newUser(name,hash,role){
-return {name,hash,role,division:'B',total:0,cycle:0,titlesA:0,titlesB:0,history:[],gpPoints:{},created:Date.now()};
+return {name,hash,role,division:'B',total:0,cycle:0,season:0,titlesA:0,titlesB:0,history:[],gpPoints:{},betGps:[],created:Date.now()};
 }
 
 /* db = espelho em memória do que está no Firebase */
@@ -608,7 +645,13 @@ champions:db.champions,
 nextDriverId:db.nextDriverId,
 nextGpId:db.nextGpId||0,
 promoteN:db.promoteN??4,
-relegateN:db.relegateN??4
+relegateN:db.relegateN??4,
+seasonYear:db.seasonYear||2026,
+cycleYear:db.cycleYear||null,
+cycleCounts:db.cycleCounts||{},
+trophies:db.trophies||[],
+cup:db.cup||null,
+seasonInit:!!db.seasonInit
 };
 }
 async function persistConfig(){
@@ -766,6 +809,7 @@ app.classList.remove('hidden');
 applyRole();
 renderAll();
 checkGpDone();
+migrateSeason();
 }
 
 function activeDrivers(){
@@ -801,13 +845,19 @@ raceTrack.classList.toggle('hidden',!tk);
 
 myDivision.textContent='Série '+user().division;
 myPoints.textContent=user().cycle;
-myTitles.textContent=user().titlesA+user().titlesB;
+myTitles.textContent=(user().titlesA||0)+(user().titlesB||0);
+mySeason.textContent=S(user());
+myTotal.textContent=user().total;
+seasonInfo.textContent='Temporada atual: '+(db.seasonYear||2026);
+cupInfo.textContent=db.cup?('Copa '+(db.cup.status==='done'?'encerrada.':'em andamento ('+((db.cup.gps||[]).length)+' de 3 rodadas jogadas).')):'Nenhuma copa em andamento.';
 
 renderBrand();
 renderBets();
 renderRanking();
 renderDrivers();
-renderChampions();
+renderTrophies();
+renderCup();
+renderAllTime();
 renderChallenges();
 renderAdmin();
 }
@@ -899,7 +949,11 @@ let picks={};
 vals.forEach((v,i)=>{if(v)picks[v]=i+1;});
 
 try{
-await fs.doc('bets/'+g.id+'_'+me).set({gp:g.id,user:me,picks});
+const betGps=[...new Set([...(user().betGps||[1]),g.id])];
+const bb=fs.batch();
+bb.set(fs.doc('bets/'+g.id+'_'+me),{gp:g.id,user:me,picks});
+bb.set(fs.doc('users/'+me),{betGps},{merge:true});
+await bb.commit();
 alert(filledVals.length<vals.length?'Palpite incompleto salvo. Você pode completar depois, até o fechamento das apostas.':'Palpites salvos!');
 }catch(e){
 alert('Não foi possível salvar. Verifique a conexão.');
@@ -911,29 +965,29 @@ function renderRanking(){
 const ZI=zones();
 ZN=ZI.z;
 zoneLegend.innerHTML=(ZI.up||ZI.down)?'<i class="dot up"></i>zona de subida ('+ZI.up+') · <i class="dot down"></i>zona de queda ('+ZI.down+')'+(ZI.noPts?'<br><small>Ainda sem pontos no ciclo: as zonas seguem o total acumulado e mudam a cada corrida.</small>':''):'';
-let users=Object.values(db.users);
-let sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
+seasonYearLbl.textContent=db.seasonYear||2026;
+const users=Object.values(db.users);
+const mine=user();
 
-let all=[...users].sort(sort);
-
-rankingRows.innerHTML=all.map((u,i)=>`
-<tr>
-<td>${i+1}</td>
-<td>${dot(u)}${ulink(u.name)}</td>
-<td>Série ${u.division}</td>
-<td>${u.cycle}</td>
-<td>${u.total}</td>
+rankingRows.innerHTML=[...users].sort((a,b)=>S(b)-S(a)||b.total-a.total).map((u,i)=>`
+<tr class="${u===mine?'me':''}">
+<td>${MEDAL[i+1]||i+1}</td>
+<td>${dot(u)}${ulink(u.name)} <small class="muted">· Série ${u.division}</small></td>
+<td class="num"><b>${S(u)}</b></td>
+<td class="num">${u.cycle}</td>
+<td class="num">${u.total}</td>
 </tr>
 `).join('');
 
-for(let d of ['A','B']){
-let arr=users.filter(u=>u.division===d).sort(sort);
-
-document.getElementById('rank'+d).innerHTML=
-arr.length?arr.map((u,i)=>`
-<p>${i+1}. ${dot(u)}<b>${ulink(u.name)}</b> — ${u.cycle} pontos</p>
-`).join(''):'Ainda sem participantes.';
-}
+const sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
+seriesBox.innerHTML=SERIES.map(d=>{
+const arr=users.filter(u=>u.division===d).sort(sort);
+return `<div><h3>Série ${d}</h3>`+(arr.length?`
+<div style="overflow:auto"><table class="rt">
+<thead><tr><th>#</th><th>Usuário</th><th class="num">Ciclo</th><th class="num">Temp.</th><th class="num">Total</th></tr></thead>
+<tbody>${arr.map((u,i)=>`<tr class="${u===mine?'me':''}"><td>${i+1}</td><td>${dot(u)}${ulink(u.name)}</td><td class="num"><b>${u.cycle}</b></td><td class="num">${S(u)}</td><td class="num">${u.total}</td></tr>`).join('')}</tbody>
+</table></div>`:'<p class="muted">Ainda sem participantes.</p>')+'</div>';
+}).join('');
 }
 
 function renderDrivers(){
@@ -952,23 +1006,6 @@ ${d.country?`<p class="muted">${flagHtml(d.country)}${esc(cname(d.country))}</p>
 </div>
 </div>`;
 }).join('');
-}
-
-function renderChampions(){
-for(let d of ['A','B']){
-let counts={};
-
-db.champions[d].forEach(n=>{
-counts[n]=(counts[n]||0)+1;
-});
-
-let arr=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
-
-document.getElementById('champ'+d).innerHTML=
-arr.length?arr.map(([n,v],i)=>`
-<p>${i+1}. <b>${ulink(n)}</b> — ${v} título(s)</p>
-`).join(''):'Nenhum título registrado.';
-}
 }
 
 /* ============ administração ============ */
@@ -1107,12 +1144,14 @@ g.result=result;
 g.status='completed';
 
 if(!wasDone&&!db.cycleGPs.includes(id)){
+if(!db.cycleGPs.length)db.cycleYear=yearOf(g.date);
 db.cycleGPs.push(id);
 }
 
 const n=activeDrivers().length;
 
 try{
+const ptsMap={},diffMap={};
 const snap=await fs.collection('bets').where('gp','==',id).get();
 const batch=fs.batch();
 
@@ -1134,9 +1173,12 @@ points+=Math.floor(Math.round(30-(pos-1)*27/(n-1))/3);
 
 points+=podiumBonus(b.picks,result).bonus;
 const diff=points-(u.gpPoints?.[id]||0);
-batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),gpPoints:{[id]:points},gpHits:{[id]:hits}},{merge:true});
+ptsMap[b.user]=points;
+diffMap[b.user]=diff;
+batch.set(fs.doc('users/'+b.user),{total:inc(diff),cycle:inc(diff),season:seasonDelta(u,diff),gpPoints:{[id]:points},gpHits:{[id]:hits}},{merge:true});
 });
 
+cupRegister(id,ptsMap,diffMap,!wasDone);
 batch.set(fs.doc('config/main'),configData());
 await batch.commit();
 alert('Resultado registrado!');
@@ -1150,50 +1192,55 @@ if(db.cycleGPs.length<3){
 return alert('É necessário registrar três GPs.');
 }
 
-if(!confirm('Encerrar o ciclo? Sobem '+(db.promoteN??4)+' da Série B e caem '+(db.relegateN??4)+' da Série A.'))return;
+if(!confirm('Encerrar o ciclo? Sobem '+(db.promoteN??4)+' da Série B e caem '+(db.relegateN??4)+' da Série A. Os 8 melhores do ranking geral do ciclo entram na copa do próximo ciclo.'))return;
 
-const U=Object.fromEntries(Object.entries(db.users).map(([k,v])=>[k,{...v}]));
-const champions={A:[...db.champions.A],B:[...db.champions.B]};
+const U=Object.fromEntries(Object.entries(db.users).map(([k,v])=>[k,{...v,_id:k}]));
+const cmp=(a,b)=>b.cycle-a.cycle||b.total-a.total;
+const year=db.cycleYear||db.seasonYear||2026;
+const counts={...(db.cycleCounts||{})};
+const n=(counts[year]||0)+1;
+counts[year]=n;
+const trophies=[...(db.trophies||[])];
 
-for(let div of ['A','B']){
-let arr=Object.values(U)
-.filter(u=>u.division===div)
-.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
-
-if(arr[0]){
-champions[div].push(arr[0].name);
-
-if(div==='A')arr[0].titlesA++;
-else arr[0].titlesB++;
+for(const div of SERIES){
+const arr=Object.values(U).filter(u=>u.division===div).sort(cmp);
+arr.slice(0,3).forEach((u,i)=>{
+if(u.cycle>0)trophies.push({t:'serie',div,place:i+1,u:u._id,name:u.name,n,year});
+});
+if(arr[0]&&arr[0].cycle>0){
+if(div==='A')arr[0].titlesA=(arr[0].titlesA||0)+1;
+else if(div==='B')arr[0].titlesB=(arr[0].titlesB||0)+1;
 }
 }
 
-let b=Object.values(U)
-.filter(u=>u.division==='B')
-.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
-
-let a=Object.values(U)
-.filter(u=>u.division==='A')
-.sort((a,b)=>b.cycle-a.cycle||b.total-a.total);
+let b=Object.values(U).filter(u=>u.division==='B').sort(cmp);
+let a=Object.values(U).filter(u=>u.division==='A').sort(cmp);
 
 const up=Math.max(0,Math.min(db.promoteN??4,b.length));
 const down=Math.max(0,Math.min(db.relegateN??4,a.length));
 b.slice(0,up).forEach(u=>u.division='A');
 (down>0?a.slice(-down):[]).forEach(u=>u.division='B');
 
+/* copa do próximo ciclo: 8 melhores do ranking geral deste ciclo */
+const top8=Object.values(U).sort(cmp).slice(0,8).map(u=>u._id);
+const cup=top8.length===8?{seeds:top8,r:{},gps:[],status:'running'}:null;
+
 Object.values(U).forEach(u=>u.cycle=0);
 
 try{
 const batch=fs.batch();
 for(const [id,u] of Object.entries(U)){
-batch.set(fs.doc('users/'+id),{division:u.division,cycle:0,titlesA:u.titlesA,titlesB:u.titlesB},{merge:true});
+batch.set(fs.doc('users/'+id),{division:u.division,cycle:0,titlesA:u.titlesA||0,titlesB:u.titlesB||0},{merge:true});
 }
-db.champions=champions;
+db.trophies=trophies;
+db.cycleCounts=counts;
+db.cycleYear=null;
+db.cup=cup;
 db.cycleGPs=[];
 db.cycleNo++;
 batch.set(fs.doc('config/main'),configData());
 await batch.commit();
-cycleStatus.textContent='Ciclo encerrado!';
+cycleStatus.textContent='Ciclo encerrado!'+(cup?' A copa do próximo ciclo já está montada.':' (Sem copa: são necessários 8 jogadores.)');
 }catch(e){
 alert('Erro ao encerrar o ciclo. Tente novamente.');
 }
@@ -1486,7 +1533,7 @@ const u=db.users[a.user];
 if(!u)return;
 const pts=winners.includes(a.pick)?c.points:0;
 const diff=pts-(u.chPoints?.[id]||0);
-batch.set(fs.doc('users/'+a.user),{total:inc(diff),cycle:inc(diff),chPoints:{[id]:pts}},{merge:true});
+batch.set(fs.doc('users/'+a.user),{total:inc(diff),cycle:inc(diff),season:seasonDelta(u,diff),chPoints:{[id]:pts}},{merge:true});
 });
 batch.update(fs.doc('challenges/'+id),{status:'resolved',winners});
 await batch.commit();
@@ -1611,12 +1658,16 @@ const since=u.created?new Date(u.created).getFullYear():2026;
 profileBody.innerHTML=`
 <h2>${esc(u.name)}</h2>
 <p class="muted">Série ${u.division} · Entrou em ${since}</p>
+<p>📈 Ranqueado em <b>${allTimeRank(u)}º</b> na pontuação de todos os tempos</p>
 <div class="grid" style="margin:12px 0">
 <div class="statbox"><p class="muted">CICLO</p><div class="stat">${u.cycle}</div></div>
+<div class="statbox"><p class="muted">TEMPORADA</p><div class="stat">${S(u)}</div></div>
 <div class="statbox"><p class="muted">TOTAL</p><div class="stat">${u.total}</div></div>
 <div class="statbox"><p class="muted">TÍTULOS</p><div class="stat">${(u.titlesA||0)+(u.titlesB||0)}</div></div>
 </div>
-<h3>Piloto de confiança</h3>
+<h3>🏆 Sala de troféus</h3>
+${(()=>{const mine=(db.trophies||[]).filter(t=>t.u===id).sort(cmpT);return mine.length?mine.map(t=>`<p>${trophyIcon(t)} ${cap(trophyText(t,false))}</p>`).join(''):'<p class="muted">Nenhum troféu ainda.</p>';})()}
+<h3 style="margin-top:14px">Piloto de confiança</h3>
 ${(()=>{const t=trustedDriver(u);return t?`<div class="prow"><span class="av">${avHtml(t.d)}</span><div><b>${esc(t.d?.name||'Piloto')}</b><br><span class="muted">${t.n} acerto(s) de posição</span></div></div>`:'<p class="muted">Ainda sem acertos registrados.</p>';})()}
 <h3 style="margin-top:14px">Últimas corridas</h3>
 ${done.length?done.map(g=>{
@@ -1865,13 +1916,204 @@ if(!pts)return alert('Informe uma quantidade de pontos maior que zero.');
 if(!confirm((pts>0?'Dar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'?'))return;
 try{
 const batch=fs.batch();
-const upd={total:inc(pts),cycle:inc(pts)};
+const upd={total:inc(pts),cycle:inc(pts),season:seasonDelta(u,pts)};
 batch.set(fs.doc('users/'+id),upd,{merge:true});
 batch.set(fs.collection('adjustments').doc(),{user:id,name:u.name,pts,reason,cycle:true,by:me,ts:Date.now()});
 await batch.commit();
 adjPoints.value='';adjReason.value='';
 alert('Pontos ajustados!');
 }catch(e){alert('Erro ao ajustar. Tente novamente.');}
+}
+
+/* ============ TEMPORADA, TROFÉUS, COPA E ALL-TIME ============ */
+/* Para criar uma Série C no futuro: inclua 'C' aqui e ajuste as regras de subida/queda. */
+const SERIES=['A','B'];
+const MEDAL=['','🥇','🥈','🥉'];
+const PLACE=['','campeão','vice-campeão','terceiro lugar'];
+const S=u=>u.season??u.total??0;
+const seasonDelta=(u,diff)=>u.season===undefined?(u.total||0)+diff:inc(diff);
+const yearOf=d=>parseInt(String(d||'').slice(0,4))||db.seasonYear||2026;
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+const ordT=t=>(t.t==='serie'||t.t==='cup')?(t.n||0):0;
+const cmpT=(a,b)=>(b.year-a.year)||(ordT(b)-ordT(a))||((a.place||9)-(b.place||9));
+const trophyIcon=t=>t.t==='king'?'👑':MEDAL[t.place]||'🏆';
+
+function trophyText(t,withName){
+const who=withName?ulink(t.name)+' ':'';
+let x='';
+if(t.t==='serie')x=`${PLACE[t.place]} da série ${t.div} do ciclo ${t.n} de ${t.year}`;
+else if(t.t==='season')x=`${PLACE[t.place]} geral da temporada ${t.year}`;
+else if(t.t==='cup')x=`${PLACE[t.place]} da copa do ciclo ${t.n} de ${t.year}`;
+else if(t.t==='king')x=`rei de copas de ${t.year}`+(t.n>1?` (${t.n} copas)`:'');
+return who+x;
+}
+
+function allTimeRank(u){
+return 1+Object.values(db.users).filter(x=>x.total>u.total).length;
+}
+
+function renderAllTime(){
+const arr=Object.values(db.users).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
+const mine=user();
+allTimeRows.innerHTML=arr.map((u,i)=>`
+<tr class="${u===mine?'me':''}">
+<td>${MEDAL[i+1]||i+1}</td>
+<td>${ulink(u.name)}</td>
+<td class="num"><b>${u.total}</b></td>
+<td class="num">${u.created?new Date(u.created).getFullYear():2026}</td>
+<td class="num">${(u.betGps||[1]).length}</td>
+</tr>`).join('');
+}
+
+function renderTrophies(){
+const T=[...(db.trophies||[])].sort(cmpT);
+const line=t=>`<p>${trophyIcon(t)} ${trophyText(t,true)}</p>`;
+const sec=(title,list)=>`<h3 style="margin-top:16px">${title}</h3>`+(list.length?list.slice(0,40).map(line).join(''):'<p class="muted">Nenhum ainda.</p>');
+let legacy='';
+const lc=[];
+for(const d of ['A','B']){
+const counts={};
+(db.champions?.[d]||[]).forEach(n=>{counts[n]=(counts[n]||0)+1;});
+Object.entries(counts).forEach(([n,v])=>lc.push(`<p>${ulink(n)} — ${v} título(s) da Série ${d}</p>`));
+}
+if(lc.length)legacy='<h3 style="margin-top:16px">Campeões anteriores</h3>'+lc.join('');
+trophyRoom.innerHTML=
+sec('Temporadas',T.filter(t=>(t.t==='season'&&t.place===1)||t.t==='king'))+
+sec('Séries (por ciclo)',T.filter(t=>t.t==='serie'&&t.place===1))+
+sec('Copas',T.filter(t=>t.t==='cup'))+legacy;
+}
+
+async function migrateSeason(){
+if(!canMod()||db.seasonInit)return;
+try{
+const batch=fs.batch();
+Object.entries(db.users).forEach(([id,u])=>{
+if(u.season===undefined)batch.set(fs.doc('users/'+id),{season:u.total||0},{merge:true});
+});
+db.seasonInit=true;
+batch.set(fs.doc('config/main'),configData());
+await batch.commit();
+}catch(e){db.seasonInit=false;}
+}
+
+async function closeSeason(){
+if(!canMod())return;
+const year=db.seasonYear||2026;
+const arr=Object.entries(db.users).map(([id,u])=>({id,u})).sort((a,b)=>S(b.u)-S(a.u)||b.u.total-a.u.total);
+if(!arr.length||S(arr[0].u)<=0)return alert('Ninguém pontuou nesta temporada ainda.');
+if(!confirm('Encerrar a temporada '+year+'? O campeão geral será '+arr[0].u.name+' ('+S(arr[0].u)+' pts). Os pontos da temporada zeram; os do ciclo e o total continuam.'))return;
+const trophies=[...(db.trophies||[])];
+arr.slice(0,3).forEach((x,i)=>{
+if(S(x.u)>0)trophies.push({t:'season',place:i+1,u:x.id,name:x.u.name,year});
+});
+const wins={};
+trophies.filter(t=>t.t==='cup'&&t.place===1&&t.year===year).forEach(t=>{wins[t.u]=(wins[t.u]||0)+1;});
+const max=Math.max(0,...Object.values(wins));
+if(max>0){
+Object.entries(wins).filter(([,v])=>v===max).forEach(([id])=>{
+const nm=trophies.find(t=>t.u===id)?.name||id;
+trophies.push({t:'king',u:id,name:nm,year,n:max});
+});
+}
+try{
+const batch=fs.batch();
+Object.keys(db.users).forEach(id=>batch.set(fs.doc('users/'+id),{season:0},{merge:true}));
+db.trophies=trophies;
+db.seasonYear=year+1;
+batch.set(fs.doc('config/main'),configData());
+await batch.commit();
+alert('Temporada '+year+' encerrada! Campeão: '+arr[0].u.name+'.');
+}catch(e){alert('Erro ao encerrar a temporada. Tente novamente.');}
+}
+
+/* ----- copa ----- */
+async function createRandomCup(){
+if(!canMod())return;
+const ids=Object.keys(db.users);
+if(ids.length<8)return alert('São necessários pelo menos 8 jogadores. Hoje há '+ids.length+'.');
+if(db.cup&&db.cup.status==='running'&&!confirm('Já existe uma copa em andamento. Substituir por uma nova?'))return;
+for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+const seeds=ids.slice(0,8).sort((a,b)=>{
+const x=db.users[a],y=db.users[b];
+return y.cycle-x.cycle||y.total-x.total;
+});
+db.cup={seeds,r:{},gps:[],status:'running'};
+await persistConfig();
+alert('Copa criada! Sorteados: '+seeds.map((id,i)=>(i+1)+'º '+db.users[id].name).join(', ')+'.');
+}
+function cupCompute(c){
+const seeds=c.seeds,r=c.r||{};
+const seedOf=id=>seeds.indexOf(id)+1;
+const play=(a,b,key)=>{
+if(!a||!b)return {a:a||null,b:b||null};
+const R=r[key];
+if(!R)return {a,b};
+const pa=R.pts?.[a]??0,pb=R.pts?.[b]??0;
+let w;
+if(pa!==pb)w=pa>pb?a:b;
+else{
+const ca=R.cyc?.[a]??0,cb=R.cyc?.[b]??0;
+w=ca!==cb?(ca>cb?a:b):(seedOf(a)<seedOf(b)?a:b);
+}
+return {a,b,pa,pb,w,l:w===a?b:a,tie:pa===pb};
+};
+const qf=[[0,7],[1,6],[2,5],[3,4]].map(([i,j])=>play(seeds[i],seeds[j],'qf'));
+const sf=[play(qf[0].w,qf[3].w,'sf'),play(qf[1].w,qf[2].w,'sf')];
+const fin=play(sf[0].w,sf[1].w,'fin');
+const third=play(sf[0].l,sf[1].l,'fin');
+return {qf,sf,fin,third};
+}
+
+function cupRegister(gpId,ptsMap,diffMap,isNew){
+const c=db.cup;
+if(!c||!c.seeds)return;
+c.gps=c.gps||[];
+if(isNew&&!c.gps.includes(gpId)&&c.gps.length<3)c.gps.push(gpId);
+const key=['qf','sf','fin'][c.gps.indexOf(gpId)];
+if(!key)return;
+if(!c.label){
+const y=db.cycleYear||db.seasonYear||2026;
+c.label={n:(db.cycleCounts?.[y]||0)+1,year:y};
+}
+const R={pts:{},cyc:{}};
+c.seeds.forEach(s=>{
+R.pts[s]=ptsMap[s]??0;
+R.cyc[s]=(db.users[s]?.cycle||0)+(diffMap[s]||0);
+});
+c.r=c.r||{};
+c.r[key]=R;
+const m=cupCompute(c);
+const {n,year}=c.label;
+const ck=year+'-'+n;
+db.trophies=(db.trophies||[]).filter(t=>!(t.t==='cup'&&t.ck===ck));
+if(m.fin.w&&m.third.w){
+c.status='done';
+const nm=id=>db.users[id]?.name||id;
+[[1,m.fin.w],[2,m.fin.l],[3,m.third.w]].forEach(([place,id])=>{
+db.trophies.push({t:'cup',place,u:id,name:nm(id),n,year,ck});
+});
+}else c.status='running';
+}
+
+function renderCup(){
+const c=db.cup;
+if(!c||!c.seeds){
+cupBox.innerHTML='<p class="muted">Ainda não há copa em andamento. A copa de cada ciclo é montada quando o ciclo anterior é encerrado, com os 8 melhores do ranking geral. A primeira copa acontecerá no ciclo seguinte ao atual.</p>';
+return;
+}
+const m=cupCompute(c);
+const gpLbl=i=>{const g=db.gps.find(x=>x.id===c.gps?.[i]);return g?g.name:(i+1)+'º GP da copa';};
+const nm=id=>id?`<span class="seed">${c.seeds.indexOf(id)+1}º</span>${ulink(db.users[id]?.name||id)}`:'<span class="muted">A definir</span>';
+const side=(id,p,w)=>`<div class="side ${w&&id===w?'win':''}"><span>${nm(id)}</span><b>${p==null?'':p+' pts'}</b></div>`;
+const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w)}${side(x.b,x.pb,x.w)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}</div>`;
+let html='';
+if(c.status==='done'&&m.fin.w){
+html+=`<div class="statbox" style="margin-bottom:12px"><p class="muted">CAMPEÃO DA COPA</p><div class="stat">🏆 ${ulink(db.users[m.fin.w]?.name||m.fin.w)}</div></div>`;
+}
+html+='<h3>Quartas de final <small class="muted">· '+gpLbl(0)+'</small></h3>'+m.qf.map((x,i)=>match(x,'Jogo '+(i+1))).join('');
+html+='<h3 style="margin-top:14px">Semifinais <small class="muted">· '+gpLbl(1)+'</small></h3>'+m.sf.map((x,i)=>match(x,'Semifinal '+(i+1))).join('');
+html+='<h3 style="margin-top:14px">Final e 3º lugar <small class="muted">· '+gpLbl(2)+'</small></h3>'+match(m.fin,'Final')+match(m.third,'Disputa de 3º lugar');
+cupBox.innerHTML=html;
 }
 
 /* ============ início ============ */
