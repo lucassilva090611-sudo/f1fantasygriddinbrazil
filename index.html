@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090d16">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fantasy Grid">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>GRID FANTASY F1</title>
 <style>
 :root {
@@ -122,6 +130,17 @@ td,th {
 .side {display:flex;justify-content:space-between;gap:8px;padding:4px 0}
 .side.win {color:var(--good);font-weight:700}
 .seed {display:inline-block;min-width:26px;color:var(--muted);font-size:12px}
+.mv {font-weight:700}
+.mv.up {color:#4d94ff}
+.mv.down {color:#ff5a52}
+.chart {display:flex;align-items:flex-end;gap:10px;min-height:140px;padding:8px 0}
+.bar {display:flex;flex-direction:column;align-items:center;gap:2px;flex:1;max-width:64px;justify-content:flex-end}
+.bar i {display:block;width:70%;background:var(--accent);border-radius:6px 6px 0 0}
+.scroll {max-height:260px;overflow:auto}
+.flag.big {height:30px;margin:0}
+.fl {display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.fchip {display:flex;flex-direction:column;align-items:center;gap:3px;background:#0c1422;border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:92px;text-align:center}
+.fchip small {color:var(--muted);font-size:11px;max-width:110px}
 .flag {height:16px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .opts {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px}
 .opt {display:flex;align-items:center;gap:10px;text-align:left;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%;font-weight:600}
@@ -179,6 +198,7 @@ td,th {
 <div class="brand" id="brandBox"></div>
 <div>
 <span id="who"></span>
+<button id="installBtn" class="hidden" onclick="installApp()">📲 Instalar app</button>
 <button onclick="logout()">Sair</button>
 </div>
 </header>
@@ -487,6 +507,10 @@ td,th {
 </div>
 </div>
 
+<div id="reportModal" class="modal hidden">
+<div class="box"><div id="reportBody"></div></div>
+</div>
+
 <div id="countryPick" class="modal hidden">
 <div class="box">
 <h2>Escolher país</h2>
@@ -584,7 +608,8 @@ cycleCounts:{},
 trophies:[],
 cup:null,
 seasonInit:false,
-cupBootstrap:false
+cupBootstrap:false,
+gpArchive:[]
 };
 }
 
@@ -654,7 +679,8 @@ cycleCounts:db.cycleCounts||{},
 trophies:db.trophies||[],
 cup:db.cup||null,
 seasonInit:!!db.seasonInit,
-cupBootstrap:!!db.cupBootstrap
+cupBootstrap:!!db.cupBootstrap,
+gpArchive:db.gpArchive||[]
 };
 }
 async function persistConfig(){
@@ -811,7 +837,7 @@ auth.classList.add('hidden');
 app.classList.remove('hidden');
 applyRole();
 renderAll();
-checkGpDone();
+showQueue();
 migrateSeason().finally(bootstrapCup);
 }
 
@@ -1140,6 +1166,7 @@ selects.map(x=>[x.dataset.result,Number(x.value)])
 
 g.result=result;
 g.status='completed';
+archiveGp(g);
 
 if(!wasDone&&!db.cycleGPs.includes(id)){
 if(!db.cycleGPs.length)db.cycleYear=yearOf(g.date);
@@ -1200,8 +1227,10 @@ const n=(counts[year]||0)+1;
 counts[year]=n;
 const trophies=[...(db.trophies||[])];
 
+const seriesPos={};
 for(const div of SERIES){
 const arr=Object.values(U).filter(u=>u.division===div).sort(cmp);
+arr.forEach((u,i)=>{seriesPos[u._id]={pos:i+1,size:arr.length};});
 arr.slice(0,3).forEach((u,i)=>{
 if(u.cycle>0)trophies.push({t:'serie',div,place:i+1,u:u._id,name:u.name,n,year});
 });
@@ -1216,19 +1245,52 @@ let a=Object.values(U).filter(u=>u.division==='A').sort(cmp);
 
 const up=Math.max(0,Math.min(db.promoteN??4,b.length));
 const down=Math.max(0,Math.min(db.relegateN??4,a.length));
+const upIds=new Set(b.slice(0,up).map(u=>u._id));
+const downIds=new Set((down>0?a.slice(-down):[]).map(u=>u._id));
+
+/* resumo do ciclo de cada jogador */
+const rankOf=key=>{
+const vals=Object.values(U).map(u=>key(u));
+return u=>1+vals.filter(v=>v>key(u)).length;
+};
+const atAfter=rankOf(u=>u.total),atBefore=rankOf(u=>u.total-u.cycle);
+const oc=cupOutcome(db.cup),cupDone=db.cup?.status==='done';
+const gpMetaList=[...db.cycleGPs].map(id=>{
+const g=gpMeta(id);
+if(g&&g.name){archiveGp(g);return {id,name:g.name,circuit:g.circuit,country:g.country||null};}
+return {id};
+});
+Object.values(U).forEach(u=>{
+const sp=seriesPos[u._id]||{};
+const gps=gpMetaList.map(g=>({...g,pts:u.gpPoints?.[g.id]??null,hits:(u.gpHits?.[g.id]||[]).length}));
+const cn=chCount(u),prevR=(u.cycleReports||[]).slice(-1)[0];
+const gpSum=gps.reduce((t,g)=>t+(g.pts||0),0);
+const move=upIds.has(u._id)?'up':downIds.has(u._id)?'down':'stay';
+const mt=trophies.find(t=>t.t==='serie'&&t.n===n&&t.year===year&&t.u===u._id);
+const co=oc[u._id];
+u.cycleReports=[...(u.cycleReports||[]),{
+k:year+'-'+n,n,year,div:u.division,to:move==='up'?'A':move==='down'?'B':u.division,move,
+pos:sp.pos||null,size:sp.size||null,cyc:u.cycle,extra:u.cycle-gpSum,gps,
+cup:co?{place:co.place||null,out:co.out||null,done:cupDone}:null,
+sPlace:mt?mt.place:null,
+at:{b:atBefore(u),a:atAfter(u)},total:u.total,bets:gps.filter(g=>g.pts!=null).length,
+hits:gps.reduce((t,g)=>t+(g.hits||0),0),chAll:cn,ch:{a:cn.a-(prevR?.chAll?.a||0),w:cn.w-(prevR?.chAll?.w||0)}
+}];
+});
+
 b.slice(0,up).forEach(u=>u.division='A');
 (down>0?a.slice(-down):[]).forEach(u=>u.division='B');
 
 /* copa do próximo ciclo: 8 melhores do ranking geral deste ciclo */
 const top8=Object.values(U).sort(cmp).slice(0,8).map(u=>u._id);
-const cup=top8.length===8?{seeds:top8,r:{},gps:[],status:'running'}:null;
+const cup=top8.length===8?{seeds:top8,r:{},gps:[],status:'running',names:Object.fromEntries(top8.map(id=>[id,U[id].name]))}:null;
 
 Object.values(U).forEach(u=>u.cycle=0);
 
 try{
 const batch=fs.batch();
 for(const [id,u] of Object.entries(U)){
-batch.set(fs.doc('users/'+id),{division:u.division,cycle:0,titlesA:u.titlesA||0,titlesB:u.titlesB||0},{merge:true});
+batch.set(fs.doc('users/'+id),{division:u.division,cycle:0,titlesA:u.titlesA||0,titlesB:u.titlesB||0,cycleReports:u.cycleReports},{merge:true});
 }
 db.trophies=trophies;
 db.cycleCounts=counts;
@@ -1691,6 +1753,7 @@ profileBody.innerHTML=`
 </div>
 <h3>🏆 Sala de troféus</h3>
 ${(()=>{const mine=(db.trophies||[]).filter(t=>t.u===id).sort(cmpT);return mine.length?mine.map(t=>`<p>${trophyIcon(t)} ${cap(trophyText(t,false))}</p>`).join(''):'<p class="muted">Nenhum troféu ainda.</p>';})()}
+${(u.cycleReports||[]).length?`<button onclick="openReport('cycle','${esc(id)}',false)" style="margin-right:6px">Resumo do último ciclo</button>`:''}${(u.seasonReports||[]).length?`<button onclick="openReport('season','${esc(id)}',false)">Resumo da última temporada</button>`:''}
 <h3 style="margin-top:14px">Piloto de confiança</h3>
 ${(()=>{const t=trustedDriver(u);return t?`<div class="prow"><span class="av">${avHtml(t.d)}</span><div><b>${esc(t.d?.name||'Piloto')}</b><br><span class="muted">${t.n} acerto(s) de posição</span></div></div>`:'<p class="muted">Ainda sem acertos registrados.</p>';})()}
 <h3 style="margin-top:14px">Últimas corridas</h3>
@@ -1838,6 +1901,7 @@ gpDoneBody.innerHTML=`
 <button onclick="showHits()" style="margin-top:8px">Ver quais você acertou</button>
 <button class="primary" onclick="gpDoneNext()" style="margin-top:8px">Continuar</button>`;
 gpDoneModal.classList.remove('hidden');
+return true;
 }
 async function showHits(){
 const g=gpDoneGP;
@@ -1877,6 +1941,7 @@ gpDoneModal.classList.add('hidden');
 showTab('apostar');
 if(g)try{await fs.doc('users/'+me).set({seenGp:g.id},{merge:true});}catch(e){}
 if(!db.gps.some(x=>x.status==='open'||x.status==='closed'))alert('O próximo GP ainda não foi cadastrado. Volte em breve para apostar!');
+showQueue();
 }
 
 /* ============ SUBIDAS E QUEDAS POR CICLO (moderador-chefe) ============ */
@@ -2039,15 +2104,202 @@ const nm=trophies.find(t=>t.u===id)?.name||id;
 trophies.push({t:'king',u:id,name:nm,year,n:max});
 });
 }
+
+/* resumo da temporada de cada jogador */
+const U=Object.fromEntries(Object.entries(db.users).map(([k,v])=>[k,{...v}]));
+const rankOf=key=>{
+const vals=Object.values(U).map(u=>key(u));
+return u=>1+vals.filter(v=>v>key(u)).length;
+};
+const atAfter=rankOf(u=>u.total),atBefore=rankOf(u=>u.total-S(u));
+const metaMap=new Map();
+(db.gpArchive||[]).forEach(g=>metaMap.set(g.id,g));
+db.gps.filter(g=>g.status==='completed').forEach(g=>metaMap.set(g.id,{id:g.id,name:g.name,circuit:g.circuit,country:g.country||null,date:g.date}));
+const sGps=[...metaMap.values()].filter(g=>yearOf(g.date)===year).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+arr.forEach((x,i)=>{
+const u=U[x.id];
+const cyc=(u.cycleReports||[]).filter(r=>r.year===year);
+const gps=sGps.map(g=>({id:g.id,name:g.name,circuit:g.circuit,country:g.country||null,pts:u.gpPoints?.[g.id]??null,hits:(u.gpHits?.[g.id]||[]).length}));
+const played=gps.filter(g=>g.pts!=null);
+const cn=chCount(u),prevS=(u.seasonReports||[]).slice(-1)[0];
+const best=[...played].sort((p,q)=>q.pts-p.pts)[0]||null;
+u.seasonReports=[...(u.seasonReports||[]),{
+k:String(year),year,place:i+1,size:arr.length,pts:S(u),champ:i===0,total:u.total,
+gps,
+cycles:cyc.map(r=>({n:r.n,cyc:r.cyc,move:r.move,div:r.div,to:r.to,pos:r.pos,size:r.size,cup:r.cup})),
+ups:cyc.filter(r=>r.move==='up').length,downs:cyc.filter(r=>r.move==='down').length,
+cupsWon:cyc.filter(r=>r.cup?.place===1).length,
+king:!!trophies.find(t=>t.t==='king'&&t.u===x.id&&t.year===year),
+at:{b:atBefore(u),a:atAfter(u)},
+bets:played.length,nGps:gps.length,
+hits:gps.reduce((t,g)=>t+(g.hits||0),0),chAll:cn,ch:{a:cn.a-(prevS?.chAll?.a||0),w:cn.w-(prevS?.chAll?.w||0)},
+avg:played.length?Math.round(played.reduce((t,g)=>t+g.pts,0)/played.length*10)/10:0,
+best:best?{circuit:best.circuit,country:best.country,pts:best.pts}:null
+}];
+});
+
 try{
 const batch=fs.batch();
-Object.keys(db.users).forEach(id=>batch.set(fs.doc('users/'+id),{season:0},{merge:true}));
+Object.entries(U).forEach(([id,u])=>batch.set(fs.doc('users/'+id),{season:0,seasonReports:u.seasonReports},{merge:true}));
 db.trophies=trophies;
 db.seasonYear=year+1;
 batch.set(fs.doc('config/main'),configData());
 await batch.commit();
 alert('Temporada '+year+' encerrada! Campeão: '+arr[0].u.name+'.');
 }catch(e){alert('Erro ao encerrar a temporada. Tente novamente.');}
+}
+
+/* ============ RESUMOS DE CICLO E DE TEMPORADA ============ */
+const chCount=u=>{const v=Object.values(u.chPoints||{});return {a:v.length,w:v.filter(x=>x>0).length};};
+const bigFlag=c=>c?flagHtml(c).replace('class="flag"','class="flag big"'):'<span style="font-size:26px">🏁</span>';
+const gpChips=gps=>'<div class="fl">'+gps.map(g=>`<div class="fchip">${bigFlag(g.country)}<small>${esc(g.circuit||g.name||'GP')}</small><b>${fmtPts(g.pts)}</b></div>`).join('')+'</div>';
+function barSvg(items){
+if(!items.length)return '';
+const W=340,H=160,pl=10,pr=10,pt=24,pb=30;
+const n=items.length,slot=(W-pl-pr)/n,bw=Math.min(46,slot*0.7);
+const max=Math.max(1,...items.map(i=>i.v||0));
+const bars=items.map((it,i)=>{
+const h=Math.round(((it.v||0)/max)*(H-pt-pb));
+const x=pl+i*slot+(slot-bw)/2,y=H-pb-h;
+return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" style="fill:var(--accent)"/>
+<text x="${x+bw/2}" y="${y-5}" text-anchor="middle" style="fill:#eef3fb;font-size:${n>12?8:11}px;font-weight:700">${it.v==null?'—':it.v}</text>
+<text x="${x+bw/2}" y="${H-pb+16}" text-anchor="middle" style="fill:#9eacc0;font-size:11px">${n<=12?esc(it.l):''}</text>`;
+}).join('');
+return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><line x1="${pl}" y1="${H-pb}" x2="${W-pr}" y2="${H-pb}" style="stroke:#29364b"/>${bars}</svg>`;
+}
+function archiveGp(g){
+db.gpArchive=db.gpArchive||[];
+const m={id:g.id,name:g.name,circuit:g.circuit,country:g.country||null,date:g.date};
+const i=db.gpArchive.findIndex(x=>x.id===g.id);
+if(i>=0)db.gpArchive[i]=m;else db.gpArchive.push(m);
+}
+function gpMeta(id){return db.gps.find(x=>x.id===id)||(db.gpArchive||[]).find(x=>x.id===id)||null}
+
+function cupOutcome(c){
+const res={};
+if(!c||!c.seeds)return res;
+const m=cupCompute(c);
+c.seeds.forEach(id=>{res[id]={place:null,out:null};});
+m.qf.forEach(x=>{if(x.l)res[x.l]={place:null,out:'qf'};});
+m.sf.forEach(x=>{if(x.l)res[x.l]={place:null,out:'sf'};});
+if(m.fin.w){res[m.fin.w]={place:1};res[m.fin.l]={place:2};}
+if(m.third.w){res[m.third.w]={place:3};res[m.third.l]={place:4};}
+return res;
+}
+
+const fmtPts=p=>p==null?'—':p+' pts';
+function moveHtml(r){
+if(r.move==='up')return `<p class="mv up">▲ Subiu da Série ${r.div} para a Série ${r.to}!</p>`;
+if(r.move==='down')return `<p class="mv down">▼ Caiu da Série ${r.div} para a Série ${r.to}.</p>`;
+return `<p class="mv">= Permaneceu na Série ${r.div}.</p>`;
+}
+function cupLine(c){
+if(!c)return '<p class="muted">Não participou da copa.</p>';
+if(c.place===1)return '<p>🏆 <b>Campeão da copa!</b></p>';
+if(c.place===2)return '<p>🥈 Vice-campeão da copa.</p>';
+if(c.place===3)return '<p>🥉 3º lugar na copa.</p>';
+if(c.place===4)return '<p>4º lugar na copa.</p>';
+if(c.out==='sf')return '<p>Eliminado nas semifinais da copa.</p>';
+if(c.out==='qf')return '<p>Eliminado nas quartas de final da copa.</p>';
+return '<p class="muted">Participou da copa (sem resultado final registrado).</p>';
+}
+function cupShort(c){
+if(!c)return 'não participou';
+if(c.place===1)return '🏆 campeão';
+if(c.place===2)return '🥈 vice';
+if(c.place===3)return '🥉 3º lugar';
+if(c.place===4)return '4º lugar';
+if(c.out==='sf')return 'semifinais';
+if(c.out==='qf')return 'quartas';
+return 'participou';
+}
+function atLine(at,txt){
+if(!at)return '';
+const d=at.b-at.a;
+return `<p>📈 Ranking all-time${txt||''}: ${at.b}º → <b>${at.a}º</b> ${d>0?`(subiu ${d} posiç${d>1?'ões':'ão'})`:d<0?`(caiu ${-d} posiç${-d>1?'ões':'ão'})`:'(manteve)'}</p>`;
+}
+const gpRows=gps=>gps.map(g=>`<div class="prow"><div style="flex:1">${g.country?flagHtml(g.country):''}${esc(g.circuit||g.name||'GP')}</div><b>${fmtPts(g.pts)}</b></div>`).join('');
+
+function cycleReportHtml(r,u){
+return `
+<h2>🏁 Resumo do ciclo ${r.n} de ${r.year}</h2>
+<p class="muted">${esc(u.name)} · Série ${r.div}${r.pos?' · '+r.pos+'º de '+r.size:''} · <b>${r.cyc} pts</b> no ciclo</p>
+${r.sPlace?`<p>${MEDAL[r.sPlace]} <b>${cap(PLACE[r.sPlace])} da Série ${r.div} neste ciclo</b></p>`:''}
+<h3>Corridas</h3>
+${gpChips(r.gps)}
+${barSvg(r.gps.map((g,i)=>({l:(i+1)+'º GP',v:g.pts})))}
+${r.extra?`<div class="prow"><div style="flex:1">Desafios e bônus</div><b>${r.extra>0?'+':''}${r.extra} pts</b></div>`:''}
+<h3 style="margin-top:12px">Copa</h3>${cupLine(r.cup)}
+<h3 style="margin-top:12px">Série</h3>${moveHtml(r)}
+${atLine(r.at)}
+<h3 style="margin-top:12px">Números</h3>
+<p>Palpites: <b>${r.bets} de ${r.gps.length}</b>${r.hits!=null?` · Posições exatas acertadas: <b>${r.hits}</b>`:''}</p>
+${r.ch&&r.ch.a>0?`<p>Desafios: <b>${r.ch.w}</b> acerto${r.ch.w===1?'':'s'} em ${r.ch.a} respondido${r.ch.a===1?'':'s'}</p>`:''}`;
+}
+
+function seasonReportHtml(r,u){
+const maxC=Math.max(1,...r.cycles.map(c=>c.cyc));
+const chart=r.cycles.length?`<div class="chart">${r.cycles.map(c=>`<div class="bar"><small class="mv ${c.move==='up'?'up':c.move==='down'?'down':''}">${c.move==='up'?'▲':c.move==='down'?'▼':'='}</small><i style="height:${Math.max(4,Math.round(c.cyc/maxC*90))}px"></i><b>${c.cyc}</b><small class="muted">Ciclo ${c.n}</small></div>`).join('')}</div>`:'<p class="muted">Nenhum ciclo encerrado nesta temporada.</p>';
+const cups=r.cycles.filter(c=>c.cup);
+return `
+<h2>🏆 Resumo da temporada ${r.year}</h2>
+<p class="muted">${esc(u.name)}</p>
+<div class="statbox" style="margin:10px 0">
+<p class="muted">RESULTADO FINAL</p>
+<div class="stat">${r.champ?'🏆 Campeão geral!':(MEDAL[r.place]||'')+' '+r.place+'º lugar'}</div>
+<p class="muted" style="margin:4px 0 0">${r.place}º de ${r.size} · ${r.pts} pts na temporada · ${r.total} pts no total</p>
+</div>
+${atLine(r.at,' (na temporada)')}
+<p>${r.king?'👑 <b>Rei de copas de '+r.year+'!</b>':'👑 Rei de copas: não desta vez.'}</p>
+<h3>Ciclos <small class="muted">· pontos por ciclo, ▲ subiu · ▼ caiu</small></h3>
+${chart}
+<p>▲ ${r.ups} subida${r.ups===1?'':'s'} · ▼ ${r.downs} queda${r.downs===1?'':'s'}</p>
+<h3 style="margin-top:12px">Copas <small class="muted">· ${r.cupsWon} vencida${r.cupsWon===1?'':'s'}</small></h3>
+${cups.length?cups.map(c=>`<p>Ciclo ${c.n}: ${cupShort(c.cup)}</p>`).join(''):'<p class="muted">Nenhuma copa disputada.</p>'}
+<h3 style="margin-top:12px">Corridas</h3>
+${r.gps.length?`<div class="scroll">${gpChips(r.gps)}</div>${barSvg(r.gps.map((g,i)=>({l:String(i+1),v:g.pts})))}`:'<p class="muted">Sem corridas registradas.</p>'}
+<h3 style="margin-top:12px">Números</h3>
+<p>Palpites: <b>${r.bets} de ${r.nGps}</b> corridas · média de ${String(r.avg).replace('.',',')} pts por corrida</p>
+${r.hits!=null?`<p>Posições exatas acertadas: <b>${r.hits}</b></p>`:''}
+${r.ch&&r.ch.a>0?`<p>Desafios: <b>${r.ch.w}</b> acerto${r.ch.w===1?'':'s'} em ${r.ch.a} respondido${r.ch.a===1?'':'s'}</p>`:''}
+${r.best?`<p>⭐ Melhor corrida: ${r.best.country?flagHtml(r.best.country):''}${esc(r.best.circuit||'GP')} (${r.best.pts} pts)</p>`:''}`;
+}
+
+let reportCtx=null;
+function openReport(kind,uid,queue){
+const u=db.users[uid];
+if(!u)return false;
+const list=kind==='cycle'?u.cycleReports:u.seasonReports;
+const r=list&&list[list.length-1];
+if(!r)return false;
+reportCtx={kind,k:r.k,queue};
+reportBody.innerHTML=(kind==='cycle'?cycleReportHtml(r,u):seasonReportHtml(r,u))+`<button class="primary" onclick="closeReport()" style="margin-top:14px">${queue?'Continuar':'Fechar'}</button>`;
+reportModal.classList.remove('hidden');
+return true;
+}
+async function closeReport(){
+const c=reportCtx;
+reportModal.classList.add('hidden');
+reportCtx=null;
+if(c&&c.queue){
+const patch=c.kind==='cycle'?{seenCycle:c.k}:{seenSeason:c.k};
+Object.assign(user(),patch);
+try{await fs.doc('users/'+me).set(patch,{merge:true});}catch(e){}
+showQueue();
+}
+}
+function checkReports(){
+const u=user();
+if(!u)return false;
+const lc=(u.cycleReports||[]).slice(-1)[0];
+if(lc&&u.seenCycle!==lc.k)return openReport('cycle',me,true);
+const ls=(u.seasonReports||[]).slice(-1)[0];
+if(ls&&u.seenSeason!==ls.k)return openReport('season',me,true);
+return false;
+}
+function showQueue(){
+if(checkGpDone())return;
+checkReports();
 }
 
 /* ----- copa ----- */
@@ -2279,6 +2531,28 @@ manageDrivers.addEventListener('change',e=>{
 const sel=e.target;
 if(sel.dataset&&sel.dataset.drv)changeDriverTeam(Number(sel.dataset.drv),sel.value);
 });
+
+/* ============ APP INSTALÁVEL (PWA) ============ */
+let installEvt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+e.preventDefault();
+installEvt=e;
+installBtn.classList.remove('hidden');
+});
+window.addEventListener('appinstalled',()=>{
+installEvt=null;
+installBtn.classList.add('hidden');
+});
+async function installApp(){
+if(!installEvt)return;
+installEvt.prompt();
+try{await installEvt.userChoice;}catch(e){}
+installEvt=null;
+installBtn.classList.add('hidden');
+}
+if('serviceWorker' in navigator){
+window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});
+}
 
 /* ============ início ============ */
 loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
