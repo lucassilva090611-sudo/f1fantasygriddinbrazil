@@ -95,6 +95,7 @@ td,th {
   display:flex;align-items:center;justify-content:center;
   width:40px;height:40px;border-radius:50%;
   background:#0b1220;overflow:hidden;border:1px solid var(--line);
+  flex:none;
 }
 .av img {width:100%;height:100%;object-fit:cover}
 .ph {width:64px;height:64px;border-radius:12px;object-fit:cover;background:#0b1220;flex:none}
@@ -152,12 +153,20 @@ td,th {
 .badge.open {background:#1f6f4a}
 .badge.closed {background:#7a5a12}
 .badge.res {background:#3b3b8a}
+.badge.rsv {background:#2b4a6f}
+.badge.out {background:#4a2b2b}
+.badge.tit {background:#1f6f4a}
 .chk {display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px;color:var(--text)}
 .chk input {width:auto;margin:0}
 .modal {position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:50;padding:14px;overflow:auto}
 .modal .box {background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;max-width:760px;margin:10px auto}
 .cgrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
 .cgrid button {display:flex;align-items:center;gap:8px;text-align:left;font-weight:normal;font-size:13px}
+.swlist {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:10px}
+.swlist button {display:flex;align-items:center;gap:10px;text-align:left;font-weight:600;background:#0c1422;border:2px solid var(--line);border-radius:12px;padding:10px;width:100%}
+.swlist button small {display:block;color:var(--muted);font-weight:normal}
+.swlist button.same {border-color:var(--good)}
+.drvsel {width:auto;min-width:200px;margin:0}
 @media(max-width:600px) {
   header {flex-direction:column;align-items:flex-start}
 }
@@ -235,6 +244,7 @@ td,th {
 <div class="panel">
 <h2>Palpite de classificação</h2>
 <p class="muted">Escolha o piloto que você prevê para cada posição final. Não é permitido repetir pilotos. Você pode salvar um palpite incompleto, mas só pontua nas posições preenchidas.</p>
+<p id="betReserves" class="muted" style="font-size:13px"></p>
 <div id="betDrivers"></div>
 <button onclick="autoFill()" style="margin-top:14px">Preencher com meu palpite do último GP</button>
 <p id="betWarn" style="color:#f0b429;margin:14px 0 0"></p>
@@ -394,7 +404,13 @@ td,th {
 <input id="driverName" placeholder="Ex.: Kimi Antonelli" oninput="renderDriverPreview()">
 <label>Número</label>
 <input id="driverNumber" type="number" inputmode="numeric" min="0" max="999" oninput="renderDriverPreview()">
-<label>Equipe</label>
+<label>Função</label>
+<select id="driverRole" onchange="renderDriverPreview()">
+<option value="t">Titular (grid principal)</option>
+<option value="r">Reserva (vinculado a uma equipe, fora do grid principal)</option>
+<option value="o">Fora do grid (sem equipe)</option>
+</select>
+<label>Equipe (obrigatória para titular e reserva)</label>
 <select id="driverTeamSel" onchange="driverTeamChanged()"></select>
 <div id="newTeamBox" class="hidden">
 <label>Nome da nova equipe</label>
@@ -406,6 +422,7 @@ td,th {
 <div><button id="newCountryBtn" onclick="openCountry(null,'n')">Escolher país</button></div>
 <button class="primary" onclick="addDriver()" style="margin-top:14px">Adicionar piloto</button>
 <h3 style="margin-top:22px">Pilotos cadastrados</h3>
+<p class="muted">Use o seletor de cada piloto para mudar a função na hora: Titular, Reserva ou Fora do grid. O botão 🔁 Substituir troca um titular por um reserva (e vice-versa) em um passo só.</p>
 <div id="manageDrivers"></div>
 </div>
 
@@ -521,6 +538,35 @@ td,th {
 </div>
 </div>
 
+<div id="swapModal" class="modal hidden">
+<div class="box">
+<div id="swapBody"></div>
+<button onclick="closeSwap()" style="margin-top:14px">Cancelar</button>
+</div>
+</div>
+
+<script>
+/* ===== DIAGNÓSTICO: mostra na tela qualquer erro do site (útil no celular) ===== */
+function showFatal(m){
+try{
+var b=document.getElementById('fatalBar');
+if(!b){
+b=document.createElement('div');b.id='fatalBar';
+b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:999;background:#7a1f1f;color:#fff;padding:10px 14px;font:13px/1.4 system-ui;max-height:40vh;overflow:auto';
+b.onclick=function(){b.remove();};
+document.body.appendChild(b);
+}
+var d=document.createElement('div');d.textContent='⚠️ '+m;b.appendChild(d);
+}catch(e){}
+}
+window.addEventListener('error',function(e){showFatal((e.message||'erro')+(e.lineno?' (linha '+e.lineno+')':''));});
+window.addEventListener('unhandledrejection',function(e){showFatal('Promessa rejeitada: '+((e.reason&&e.reason.message)||e.reason));});
+window.addEventListener('load',function(){
+setTimeout(function(){
+if(!window.__booted)showFatal('O código do site não terminou de carregar. Causa provável: arquivo cortado/incompleto ou erro de sintaxe no index.html.');
+},1500);
+});
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
@@ -807,7 +853,8 @@ if(!me)return;
 if(!started){
 if(!(loaded.u&&loaded.c))return;
 if(!db.users[me])return logout('Conta não encontrada.');
-started=true;start();
+started=true;
+try{start();}catch(e){console.error(e);showFatal("Erro ao iniciar: "+e.message);}
 return;
 }
 if(!db.users[me])return logout('Sua conta foi removida.');
@@ -841,8 +888,20 @@ showQueue();
 migrateSeason().finally(bootstrapCup);
 }
 
+/* Titulares = grid principal (palpites e resultados).
+   Reservas = vinculados a uma equipe, fora do grid principal; só entram se um titular faltar.
+   Fora do grid = sem equipe vinculada (aposentados, sem vaga, etc.). */
 function activeDrivers(){
 return db.drivers.filter(d=>d.active);
+}
+function reserveDrivers(){
+return db.drivers.filter(d=>!d.active&&d.reserve);
+}
+function listedDrivers(){
+return db.drivers.filter(d=>d.active||d.reserve);
+}
+function drvStatus(d){
+return d.active?'t':d.reserve?'r':'o';
 }
 
 function nextGP(){
@@ -879,15 +938,10 @@ mySeason.textContent=S(user());
 myTotal.textContent=user().total;
 seasonInfo.textContent='Temporada atual: '+(db.seasonYear||2026);
 
-renderBrand();
-renderBets();
-renderRanking();
-renderDrivers();
-renderTrophies();
-renderCup();
-renderAllTime();
-renderChallenges();
-renderAdmin();
+[renderBrand,renderBets,renderRanking,renderDrivers,renderTrophies,renderCup,renderAllTime,renderChallenges,renderAdmin].forEach(safe);
+}
+function safe(f){
+try{f();}catch(e){console.error(e);showFatal('Erro em '+f.name+': '+e.message);}
 }
 
 /* ============ APOSTAR: posições -> escolher piloto ============ */
@@ -897,6 +951,9 @@ if(!g)return;
 
 const ds=activeDrivers();
 const old=db.bets[g.id]?.[me];
+
+const rs=reserveDrivers();
+betReserves.innerHTML=rs.length?'Reservas (só entram se um titular não puder correr): '+rs.map(d=>esc(d.name)+' <span class="muted">('+esc(d.team)+')</span>').join(' · '):'';
 
 if(draftGP!==g.id){draftGP=g.id;draft={};betSig='';}
 
@@ -1018,8 +1075,7 @@ return `<div><h3>Série ${d}</h3>`+(arr.length?`
 }).join('');
 }
 
-function renderDrivers(){
-driverList.innerHTML=activeDrivers().map(d=>{
+function driverCard(d,isReserve){
 const p=driverPhoto(d),t=teamLogo(d.team);
 return `
 <div class="panel">
@@ -1028,12 +1084,18 @@ ${p?`<img class="ph" alt="" src="${esc(p)}">`:''}
 <div>
 <i class="swatch" style="background:${db.colors[d.team]||'#888'}"></i>
 <b>${esc(d.team)}</b>${t?`<img class="tl" alt="" src="${esc(t)}">`:''}
+${isReserve?'<span class="badge rsv" style="margin-left:6px">Reserva</span>':''}
 <p>${esc(d.name)} #${d.number}</p>
 ${d.country?`<p class="muted">${flagHtml(d.country)}${esc(cname(d.country))}</p>`:''}
 </div>
 </div>
 </div>`;
-}).join('');
+}
+
+function renderDrivers(){
+const ts=activeDrivers(),rs=reserveDrivers();
+driverList.innerHTML=ts.map(d=>driverCard(d,false)).join('')+
+(rs.length?`<h3 style="grid-column:1/-1;margin:14px 0 0">Pilotos reservas</h3><p class="muted" style="grid-column:1/-1;margin:0">Ficam fora do grid principal e só entram se um titular não puder comparecer ao GP.</p>`+rs.map(d=>driverCard(d,true)).join(''):'');
 }
 
 /* ============ administração ============ */
@@ -1079,7 +1141,7 @@ renderResultInputs();
 renderManageDrivers();
 refreshNewDrvTeams();
 
-let teams=[...new Set(db.drivers.map(d=>d.team))];
+let teams=[...new Set(db.drivers.map(d=>d.team))].filter(Boolean);
 
 const cs=JSON.stringify([teams,db.colors]);
 if(cs!==colorSig){
@@ -1341,34 +1403,38 @@ if(!canMod())return;
 
 const name=driverName.value.trim();
 const num=driverNumber.value===''?NaN:Math.round(Number(driverNumber.value));
+const rl=driverRole.value;
 let team=driverTeamSel.value;
 const isNew=team==='__new';
 if(isNew)team=driverTeam.value.trim();
 
 if(!name)return alert('Informe o nome do piloto.');
 if(!(num>=0&&num<=999))return alert('Informe o número do piloto (de 0 a 999).');
-if(!team)return alert('Escolha a equipe ou crie uma nova.');
+if(rl!=='o'&&!team)return alert('Escolha a equipe ou crie uma nova (obrigatória para titular e reserva).');
 
 const dup=db.drivers.find(d=>d.name.toLowerCase()===name.toLowerCase());
-if(dup)return alert('Já existe um piloto com esse nome'+(dup.active?'':' (fora do grid)')+'. Use a lista abaixo para ajustar a equipe dele.');
+if(dup)return alert('Já existe um piloto com esse nome'+(dup.active?'':dup.reserve?' (reserva)':' (fora do grid)')+'. Use a lista abaixo para mudar a função ou a equipe dele.');
 
-if(isNew){
+if(team&&isNew){
 const ex=allTeams().find(t=>t.toLowerCase()===team.toLowerCase());
 if(ex)team=ex;
 else db.colors[team]=driverColor.value;
 }
 
+if(rl==='t'){
 const clash=db.drivers.find(d=>d.active&&d.number===num);
 if(clash&&!confirm(clash.name+' já usa o número '+num+'. Adicionar mesmo assim?'))return;
+}
 
-const nd={id:db.nextDriverId++,name,number:num,team,active:true};
+const nd={id:db.nextDriverId++,name,number:num,team:team||'',active:rl==='t'};
+if(rl==='r')nd.reserve=true;
 if(newCountry)nd.country=newCountry;
 db.drivers.push(nd);
 
 persistConfig();
 
 driverName.value='';driverNumber.value='';driverTeam.value='';
-driverTeamSel.value='';driverColor.value='#888888';
+driverTeamSel.value='';driverColor.value='#888888';driverRole.value='t';
 newTeamBox.classList.add('hidden');
 newCountry='';updateNewCountryBtn();
 renderDriverPreview();
@@ -1379,7 +1445,7 @@ if(!canMod())return;
 
 let d=db.drivers.find(x=>x.id===id);
 
-if(d)d.active=false;
+if(d){d.active=false;delete d.reserve;}
 
 persistConfig();
 }
@@ -1421,9 +1487,9 @@ alert('Permissão atualizada!');
 /* ============ fotos de pilotos e equipes (só LAGDS) ============ */
 function renderPhotoAdmin(){
 if(!isHead())return;
-const ds=activeDrivers();
-const teams=[...new Set(ds.map(d=>d.team))];
-const sig=JSON.stringify([ds.map(d=>d.id+d.name),teams,Object.keys(db.photos)]);
+const ds=listedDrivers();
+const teams=[...new Set(ds.map(d=>d.team))].filter(Boolean);
+const sig=JSON.stringify([ds.map(d=>d.id+d.name+(d.reserve?'r':'')),teams,Object.keys(db.photos)]);
 if(sig===photoSig)return;
 photoSig=sig;
 
@@ -1437,7 +1503,7 @@ ${img?`<button data-rm="${key}">Remover</button>`:''}
 
 photoAdmin.innerHTML=
 '<h3>Logo do site</h3>'+row('logo','Logo do site',db.photos['logo']||'','site')+'<h3 style="margin-top:18px">Equipes (logo)</h3>'+teams.map(t=>row('t_'+slug(t),t,teamLogo(t),'logo')).join('')+
-'<h3 style="margin-top:18px">Pilotos</h3>'+ds.map(d=>row('d_'+d.id,d.name+' #'+d.number,driverPhoto(d),'photo')).join('');
+'<h3 style="margin-top:18px">Pilotos</h3>'+ds.map(d=>row('d_'+d.id,d.name+' #'+d.number+(d.reserve&&!d.active?' (reserva)':''),driverPhoto(d),'photo')).join('');
 }
 
 photoAdmin.addEventListener('change',async e=>{
@@ -2444,8 +2510,8 @@ html+='<h3 style="margin-top:14px">Final e 3º lugar <small class="muted">· '+g
 cupBox.innerHTML=html;
 }
 
-/* ============ EQUIPE DO PILOTO / FORA DO GRID ============ */
-let drvSig='',drvOpen=false,newCountry='',newTeamsSig='';
+/* ============ PILOTOS: TITULAR / RESERVA / FORA DO GRID ============ */
+let drvSig='',drvOpen=false,rsvOpen=true,newCountry='',newTeamsSig='';
 const allTeams=()=>[...new Set([...Object.keys(db.colors||{}),...db.drivers.map(d=>d.team)])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
 function refreshNewDrvTeams(){
 const teams=allTeams();
@@ -2469,106 +2535,54 @@ function renderDriverPreview(){
 const name=driverName.value.trim();
 const num=driverNumber.value;
 const sel=driverTeamSel.value;
+const rl=driverRole.value;
 const isNew=sel==='__new';
 const team=isNew?driverTeam.value.trim():sel;
 const color=isNew?driverColor.value:(db.colors[team]||'#888888');
+const rlBadge=rl==='t'?'<span class="badge tit">Titular</span>':rl==='r'?'<span class="badge rsv">Reserva</span>':'<span class="badge out">Fora do grid</span>';
 newDrvPreview.innerHTML=`<p class="muted" style="margin:0 0 6px">PRÉVIA</p>
 <div class="prow" style="border:0;padding:0;flex-wrap:nowrap">
 <i class="swatch" style="background:${esc(color)};flex:none"></i>
-<div><b>${esc(name||'Nome do piloto')}</b> #${num===''?'—':esc(num)}<br>
-<span class="muted">${esc(team||'Escolha a equipe')}</span>${newCountry?' · '+flagHtml(newCountry)+esc(cname(newCountry)):''}</div>
+<div><b>${esc(name||'Nome do piloto')}</b> #${num===''?'—':esc(num)} ${rlBadge}<br>
+<span class="muted">${esc(team||(rl==='o'?'Sem equipe':'Escolha a equipe'))}</span>${newCountry?' · '+flagHtml(newCountry)+esc(cname(newCountry)):''}</div>
 </div>`;
 }
+
 function renderManageDrivers(){
 const teams=allTeams();
-const sig=JSON.stringify([db.drivers.map(d=>[d.id,d.name,d.number,d.team,d.active,d.country||'']),teams]);
+const sig=JSON.stringify([db.drivers.map(d=>[d.id,d.name,d.number,d.team,d.active,!!d.reserve,d.country||'']),teams]);
 if(sig===drvSig)return;
 drvSig=sig;
-const row=d=>`
+const hasT=activeDrivers().length>0,hasR=reserveDrivers().length>0;
+const opts=d=>{
+const st=drvStatus(d);
+const cur=st==='t'?'t:'+d.team:st==='r'?'r:'+d.team:'o';
+return `
+<optgroup label="Titular (grid principal)">
+${teams.map(t=>`<option value="t:${esc(t)}" ${cur==='t:'+t?'selected':''}>Titular · ${esc(t)}</option>`).join('')}
+</optgroup>
+<optgroup label="Reserva (vinculado à equipe)">
+${teams.map(t=>`<option value="r:${esc(t)}" ${cur==='r:'+t?'selected':''}>Reserva · ${esc(t)}</option>`).join('')}
+</optgroup>
+<optgroup label="Sem equipe">
+<option value="o" ${cur==='o'?'selected':''}>Fora do grid (sem equipe)</option>
+</optgroup>
+<optgroup label="Outra equipe">
+<option value="nt">+ Titular em nova equipe…</option>
+<option value="nr">+ Reserva em nova equipe…</option>
+</optgroup>`;
+};
+const row=d=>{
+const st=drvStatus(d);
+const canSwap=st==='t'?hasR:st==='r'?hasT:false;
+return `
 <div class="prow">
-<div style="flex:1;min-width:200px">${esc(d.name)} #${d.number}${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}</div>
-<select data-drv="${d.id}" style="width:auto;min-width:180px;margin:0">
-<option value="" ${d.active?'':'selected'}>Nenhuma (fora do grid)</option>
-${teams.map(t=>`<option value="${esc(t)}" ${d.active&&d.team===t?'selected':''}>${esc(t)}</option>`).join('')}
-<option value="__new">+ Outra equipe…</option>
-</select>
+<div style="flex:1;min-width:200px">${esc(d.name)} #${d.number}${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}${st==='o'&&d.team?`<br><small class="muted">última equipe: ${esc(d.team)}</small>`:''}</div>
+<select class="drvsel" data-drv="${d.id}">${opts(d)}</select>
+${canSwap?`<button onclick="openSwap(${d.id})">🔁 Substituir</button>`:''}
 <button onclick="editNumber(${d.id})">Nº</button>
 <button onclick="openCountry(${d.id})">País</button>
 </div>`;
-const act=db.drivers.filter(d=>d.active),out=db.drivers.filter(d=>!d.active);
-manageDrivers.innerHTML=act.map(row).join('')+(out.length?`<details ${drvOpen?'open':''} ontoggle="drvOpen=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Pilotos sem equipe / fora do grid (${out.length})</summary>${out.map(row).join('')}</details>`:'');
-}
-function editNumber(id){
-if(!canMod())return;
-const d=db.drivers.find(x=>x.id===id);
-if(!d)return;
-const v=prompt('Novo número de '+d.name+':',d.number);
-if(v===null)return;
-const n=Math.round(Number(String(v).replace(',','.')));
-if(!(n>=0&&n<=999))return alert('Informe um número entre 0 e 999.');
-d.number=n;
-persistConfig();
-}
-function changeDriverTeam(id,v){
-if(!canMod())return;
-const d=db.drivers.find(x=>x.id===id);
-if(!d)return;
-if(v==='__new'){
-v=(prompt('Nome da nova equipe:')||'').trim();
-if(!v){drvSig='';renderManageDrivers();return;}
-if(!db.colors[v])db.colors[v]='#888888';
-}
-if(v===''){
-if(d.active&&!confirm('Tirar '+d.name+' do grid? Os palpites e os acertos dele continuam guardados, e ele pode voltar depois em qualquer equipe.')){drvSig='';renderManageDrivers();return;}
-d.active=false;
-}else{
-d.team=v;
-d.active=true;
-}
-persistConfig();
-}
-manageDrivers.addEventListener('change',e=>{
-const sel=e.target;
-if(sel.dataset&&sel.dataset.drv)changeDriverTeam(Number(sel.dataset.drv),sel.value);
-});
-
-/* ============ APP INSTALÁVEL (PWA) ============ */
-let installEvt=null;
-window.addEventListener('beforeinstallprompt',e=>{
-e.preventDefault();
-installEvt=e;
-installBtn.classList.remove('hidden');
-});
-window.addEventListener('appinstalled',()=>{
-installEvt=null;
-installBtn.classList.add('hidden');
-});
-async function installApp(){
-if(!installEvt)return;
-installEvt.prompt();
-try{await installEvt.userChoice;}catch(e){}
-installEvt=null;
-installBtn.classList.add('hidden');
-}
-if('serviceWorker' in navigator){
-window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});
-}
-
-/* ============ início ============ */
-loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
-newPass.addEventListener('keydown',e=>{if(e.key==='Enter')register();});
-
-(function init(){
-try{
-firebase.initializeApp(FIREBASE_CONFIG);
-fs=firebase.firestore();
-}catch(e){
-console.error(e);
-authMsg.textContent='Não foi possível conectar ao banco de dados: '+(e&&e.message?e.message:e);
-return;
-}
-autoLogin();
-})();
-</script>
-</body>
-</html>
+};
+const ts=db.drivers.filter(d=>drvStatus(d)==='t'),rs=db.drivers.filter(d=>drvStatus(d)==='r'),out=db.drivers.filter(d=>drvStatus(d)==='o');
+manageDrivers.innerHTML=
