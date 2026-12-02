@@ -563,7 +563,11 @@ window.addEventListener('error',function(e){showFatal((e.message||'erro')+(e.lin
 window.addEventListener('unhandledrejection',function(e){showFatal('Promessa rejeitada: '+((e.reason&&e.reason.message)||e.reason));});
 window.addEventListener('load',function(){
 setTimeout(function(){
-if(!window.__booted)showFatal('O código do site não terminou de carregar. Causa provável: arquivo cortado/incompleto ou erro de sintaxe no index.html.');
+if(window.__booted)return;
+var s=document.scripts,last=s[s.length-1]&&s[s.length-1].textContent||'';
+var ok=/window\.__booted=true;\s*$/.test(last);
+if(!ok)showFatal('ARQUIVO CORTADO: o index.html que está no ar termina antes do fim ("...'+last.trim().slice(-50)+'"). Suba o arquivo baixado inteiro (Upload files no GitHub), sem copiar e colar.');
+else showFatal('O arquivo está completo, mas o código parou por um erro de execução. Leia a linha com o erro logo acima desta.');
 },1500);
 });
 </script>
@@ -2579,10 +2583,4 @@ return `
 <div class="prow">
 <div style="flex:1;min-width:200px">${esc(d.name)} #${d.number}${d.country?' · '+flagHtml(d.country)+esc(cname(d.country)):''}${st==='o'&&d.team?`<br><small class="muted">última equipe: ${esc(d.team)}</small>`:''}</div>
 <select class="drvsel" data-drv="${d.id}">${opts(d)}</select>
-${canSwap?`<button onclick="openSwap(${d.id})">🔁 Substituir</button>`:''}
-<button onclick="editNumber(${d.id})">Nº</button>
-<button onclick="openCountry(${d.id})">País</button>
-</div>`;
-};
-const ts=db.drivers.filter(d=>drvStatus(d)==='t'),rs=db.drivers.filter(d=>drvStatus(d)==='r'),out=db.drivers.filter(d=>drvStatus(d)==='o');
-manageDrivers.innerHTML=
+${canSwap?`<button onclick="ope
