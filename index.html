@@ -286,6 +286,9 @@ textarea {width:100%;padding:11px;background:#0b1220;color:white;border:1px soli
 <label class="chk hidden" id="nwRmBox"><input type="checkbox" id="nwRmImg">Remover a foto atual</label>
 <b>Assuntos (marque um ou mais)</b>
 <div id="nwTags"></div>
+<b style="display:block;margin-top:12px">Mencionar usuários (opcional)</b>
+<p class="muted" style="margin:2px 0 6px;font-size:13px">Quem for marcado vê um aviso na próxima vez que abrir o jogo.</p>
+<div id="nwUsers" class="scroll" style="max-height:180px"></div>
 <button class="primary" id="nwBtn" onclick="publishNews()" style="margin-top:12px">Publicar notícia</button>
 <button id="nwCancel" class="hidden" onclick="resetNewsForm()" style="margin-top:12px">Cancelar edição</button>
 </details>
@@ -585,6 +588,10 @@ textarea {width:100%;padding:11px;background:#0b1220;color:white;border:1px soli
 </div>
 </div>
 
+<div id="mentionModal" class="modal hidden">
+<div class="box"><div id="mentionBody"></div></div>
+</div>
+
 <div id="swapModal" class="modal hidden">
 <div class="box">
 <div id="swapBody"></div>
@@ -715,7 +722,7 @@ return {name,hash,role,division:'B',total:0,cycle:0,season:0,titlesA:0,titlesB:0
 }
 
 /* db = espelho em memória do que está no Firebase */
-let db={users:{},bets:{},photos:{},challenges:[],answers:{},adjustments:[],news:[],newsErr:false,myReacts:{},...defaults()};
+let db={users:{},bets:{},photos:{},challenges:[],answers:{},adjustments:[],news:[],newsErr:false,newsLoaded:false,myReacts:{},...defaults()};
 let fs=null;
 let me='';
 let unsubs=[];
@@ -851,8 +858,9 @@ function logout(msg){
 unsubs.forEach(u=>{try{u()}catch(e){}});
 unsubs=[];
 me='';started=false;loaded={u:false,c:false};
-db.users={};db.bets={};db.challenges=[];db.answers={};db.adjustments=[];db.news=[];db.newsErr=false;db.myReacts={};
-newsSig='';
+db.users={};db.bets={};db.challenges=[];db.answers={};db.adjustments=[];db.news=[];db.newsErr=false;db.newsLoaded=false;db.myReacts={};
+newsSig='';newsGate=false;mentionIds=[];
+mentionModal.classList.add('hidden');
 draft={};draftGP=null;betSig='';resultSig='';colorSig='';photoSig='';chAdmSig='';chBuildSig='';
 gpDoneShown=false;
 saveSession(null);
@@ -883,7 +891,9 @@ afterData();
 unsubs.push(fs.collection('news').orderBy('created','desc').limit(100).onSnapshot(s=>{
 db.news=s.docs.map(d=>({id:d.id,...d.data()}));
 db.newsErr=false;
+db.newsLoaded=true;
 afterData();
+if(started&&!newsGate){newsGate=true;showQueue();}
 },()=>{db.newsErr=true;afterData();}));
 unsubs.push(fs.collection('newsReactions').where('user','==',me).onSnapshot(s=>{
 db.myReacts={};
@@ -947,6 +957,7 @@ app.classList.remove('hidden');
 applyRole();
 renderAll();
 showQueue();
+newsGate=db.newsLoaded;
 migrateSeason().finally(bootstrapCup);
 }
 
@@ -2509,7 +2520,8 @@ return false;
 }
 function showQueue(){
 if(checkGpDone())return;
-checkReports();
+if(checkReports())return;
+checkMentions();
 }
 
 /* ----- copa ----- */
@@ -2539,24 +2551,4 @@ w=ca!==cb?(ca>cb?a:b):(seedOf(a)<seedOf(b)?a:b);
 return {a,b,pa,pb,ea,eb,w,l:w===a?b:a,tie:pa===pb};
 };
 const qf=[[0,7],[1,6],[2,5],[3,4]].map(([i,j])=>play(seeds[i],seeds[j],'qf'));
-const sf=[play(qf[0].w,qf[3].w,'sf'),play(qf[1].w,qf[2].w,'sf')];
-const fin=play(sf[0].w,sf[1].w,'fin');
-const third=play(sf[0].l,sf[1].l,'fin');
-return {qf,sf,fin,third};
-}
-
-function cupSettle(){
-const c=db.cup;
-if(!c||!c.seeds)return false;
-if(!c.label){
-const y=db.cycleYear||db.seasonYear||2026;
-c.label={n:(db.cycleCounts?.[y]||0)+1,year:y};
-}
-const m=cupCompute(c);
-const {n,year}=c.label;
-const ck=year+'-'+n;
-db.trophies=(db.trophies||[]).filter(t=>!(t.t==='cup'&&t.ck===ck));
-if(m.fin.w&&m.third.w){
-c.status='done';
-const nm=id=>c.names?.[id]||db.users[id]?.name||id;
-[[1,m.fin.w],[2,m.fin.l],[3,m.third.w
+const sf=[play(qf[0].
