@@ -2492,4 +2492,1002 @@ function zones(){
 const users=Object.values(db.users);
 const sort=(a,b)=>b.cycle-a.cycle||b.total-a.total;
 const A=users.filter(u=>u.division==='A').sort(sort);
-const B=users.filter(u=>u.division==='B').sort(sor
+const B=users.filter(u=>u.division==='B').sort(sort);
+const up=Math.max(0,Math.min(db.promoteN??4,B.length));
+const down=Math.max(0,Math.min(db.relegateN??4,A.length));
+const noPts=!users.some(u=>u.cycle>0);
+const z={};
+B.slice(0,up).forEach(u=>{z[u.name]='up';});
+(down>0?A.slice(-down):[]).forEach(u=>{z[u.name]='down';});
+return {z,up,down,noPts};
+}
+function dot(u){
+const k=ZN[u.name];
+return k?`<i class="dot ${k}" title="${k==='up'?'Na zona de subida':'Na zona de queda'}"></i>`:'';
+}
+
+/* ============ BÔNUS DE PÓDIO ============ */
+const PODIUM_PTS=[0,3,8,15];
+function podiumBonus(picks,result){
+const actual=new Set(Object.entries(result).filter(([d,p])=>p<=3).map(([d])=>d));
+const hit=Object.entries(picks).filter(([d,p])=>p<=3&&actual.has(d)).map(([d])=>Number(d));
+return {k:hit.length,bonus:PODIUM_PTS[hit.length]||0,drivers:hit};
+}
+
+/* ============ AJUSTAR PONTOS (moderador-chefe) ============ */
+function renderAdjust(){
+if(!isHead())return;
+const keep=adjUser.value;
+adjUser.innerHTML=Object.entries(db.users).map(([id,u])=>`<option value="${id}">${esc(u.name||id)}</option>`).join('');
+if(keep&&db.users[keep])adjUser.value=keep;
+const l=[...db.adjustments].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,10);
+adjList.innerHTML=l.length?l.map(a=>`<p class="muted">${new Date(a.ts).toLocaleDateString('pt-BR')} · <b>${esc(a.name)}</b> ${a.pts>0?'+':''}${a.pts} pts${a.cycle?'':' (só no total)'}${a.reason?' — '+esc(a.reason):''}</p>`).join(''):'<p class="muted">Nenhum ajuste ainda.</p>';
+}
+async function applyAdjust(){
+if(!isHead())return;
+const id=adjUser.value;
+const raw=Math.abs(Math.trunc(Number(adjPoints.value)))||0;
+const pts=adjSign.value==='-'?-raw:raw;
+const reason=adjReason.value.trim();
+const u=db.users[id];
+if(!u)return alert('Escolha um usuário.');
+if(!pts)return alert('Informe uma quantidade de pontos maior que zero.');
+if(!confirm((pts>0?'Dar ':'Remover ')+Math.abs(pts)+' ponto(s) '+(pts>0?'para ':'de ')+u.name+'?'))return;
+try{
+const batch=fs.batch();
+const upd={total:inc(pts),cycle:inc(pts),season:seasonDelta(u,pts),adjLog:firebase.firestore.FieldValue.arrayUnion({t:Date.now(),p:pts})};
+batch.set(fs.doc('users/'+id),upd,{merge:true});
+batch.set(fs.collection('adjustments').doc(),{user:id,name:u.name,pts,reason,cycle:true,by:me,ts:Date.now()});
+await batch.commit();
+adjPoints.value='';adjReason.value='';
+alert('Pontos ajustados!');
+}catch(e){alert('Erro ao ajustar. Tente novamente.');}
+}
+
+/* ============ TEMPORADA, TROFÉUS, COPA E ALL-TIME ============ */
+/* Para criar uma Série C no futuro: inclua 'C' aqui e ajuste as regras de subida/queda. */
+const SERIES=['A','B'];
+const MEDAL=['','🥇','🥈','🥉'];
+const PLACE=['','campeão','vice-campeão','terceiro lugar'];
+const S=u=>u.season??u.total??0;
+const seasonDelta=(u,diff)=>u.season===undefined?(u.total||0)+diff:inc(diff);
+const yearOf=d=>parseInt(String(d||'').slice(0,4))||db.seasonYear||2026;
+const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+const ordT=t=>(t.t==='serie'||t.t==='cup')?(t.n||0):0;
+const cmpT=(a,b)=>(b.year-a.year)||(ordT(b)-ordT(a))||((a.place||9)-(b.place||9));
+const trophyIcon=t=>t.t==='king'?'👑':MEDAL[t.place]||'🏆';
+
+function trophyText(t,withName){
+const who=withName?uref(t.u,t.name)+' ':'';
+let x='';
+if(t.t==='serie')x=`${PLACE[t.place]} da série ${t.div} do ciclo ${t.n} de ${t.year}`;
+else if(t.t==='season')x=`${PLACE[t.place]} geral da temporada ${t.year}`;
+else if(t.t==='cup')x=`${PLACE[t.place]} da copa do ciclo ${t.n} de ${t.year}`;
+else if(t.t==='king')x=`rei de copas de ${t.year}`+(t.n>1?` (${t.n} copas)`:'');
+return who+x;
+}
+
+function allTimeRank(u){
+return 1+Object.values(db.users).filter(x=>x.total>u.total).length;
+}
+
+let hideZero=false;
+try{hideZero=localStorage.getItem('gf_hideZero')==='1';}catch(e){}
+function toggleHideZero(){
+hideZero=!hideZero;
+try{localStorage.setItem('gf_hideZero',hideZero?'1':'0');}catch(e){}
+renderAllTime();
+}
+function renderAllTime(){
+const arr=Object.values(db.users).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
+const mine=user();
+/* "zerado" = 0 pontos e 0 palpites. Quem tem 0 palpites mas algum ponto (por exemplo, de desafios) continua aparecendo. */
+const isZero=u=>!(u.total||0)&&!(u.betGps||[1]).length;
+let hidden=0;
+allTimeRows.innerHTML=arr.map((u,i)=>{
+if(hideZero&&u!==mine&&isZero(u)){hidden++;return '';}
+return `
+<tr class="${u===mine?'me':''}">
+<td>${MEDAL[i+1]||i+1}</td>
+<td>${ulink(u.name)}</td>
+<td class="num"><b>${u.total}</b></td>
+<td class="num">${u.created?new Date(u.created).getFullYear():2026}</td>
+<td class="num">${(u.betGps||[1]).length}</td>
+</tr>`;}).join('');
+atHideBtn.textContent=hideZero?'Mostrar todos os jogadores':'Ocultar quem tem 0 palpites e 0 pontos';
+atHidden.textContent=hideZero&&hidden?hidden+' jogador'+(hidden===1?'':'es')+' oculto'+(hidden===1?'':'s')+'.':'';
+}
+
+/* ----- sala de troféus: hall da fama + um bloco por ano (o mais recente aberto) ----- */
+let trState={},trHtml='';
+function trToggle(y,open){trState[y]=open;}
+function renderTrophies(){
+const T=db.trophies||[];
+const chip=t=>`<span class="pchip ${t.place===1?'g':''}">${MEDAL[t.place]||'🏅'} ${uref(t.u,t.name)}</span>`;
+const podium=l=>[...l].sort((a,b)=>a.place-b.place).map(chip).join('');
+const row=(label,l)=>`<div class="trow"><span class="trl">${label}</span>${podium(l)}</div>`;
+
+/* hall da fama: quem mais tem títulos */
+const hallList=Object.entries(db.users).map(([id,u])=>({id,u,b:titleBreakdown(id)})).filter(x=>x.b.total>0)
+.sort((a,b)=>b.b.total-a.b.total||b.b.season-a.b.season||b.b.cup-a.b.cup||String(a.u.name).localeCompare(b.u.name)).slice(0,10);
+const hall=`<h3>🏛️ Hall da fama</h3><p class="muted">Quem mais conquistou títulos: série, temporada, copa e rei de copas.</p>`+
+(hallList.length?`<div style="overflow:auto"><table class="rt hall"><thead><tr><th>#</th><th>Jogador</th><th class="num">Títulos</th><th>Detalhe</th></tr></thead><tbody>${hallList.map((x,i)=>`<tr class="${x.id===me?'me':''}"><td>${MEDAL[i+1]||i+1}</td><td>${uref(x.id)}</td><td class="num t">${x.b.total}</td><td><small class="muted">${esc(x.b.text)}</small></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">Ninguém conquistou títulos ainda.</p>');
+
+/* um bloco por ano */
+const years=[...new Set(T.map(t=>t.year))].sort((a,b)=>b-a);
+const block=(y,i)=>{
+const ty=T.filter(t=>t.year===y);
+const season=ty.filter(t=>t.t==='season');
+const kings=ty.filter(t=>t.t==='king');
+const champ=season.find(t=>t.place===1);
+const cups=ty.filter(t=>t.t==='cup');
+const series=ty.filter(t=>t.t==='serie');
+const cyc=l=>[...new Set(l.map(t=>t.n||0))].sort((a,b)=>b-a);
+const open=(y in trState)?trState[y]:i===0;
+let inner='<h4>Temporada</h4>'+(season.length?`<div class="trow">${podium(season)}</div>`:'<p class="muted" style="margin:4px 0">Temporada em andamento ou sem campeão registrado.</p>');
+inner+='<h4>Rei de copas</h4>'+(kings.length?`<div class="trow">${kings.map(t=>`<span class="pchip g">👑 ${uref(t.u,t.name)}${t.n>1?' · '+t.n+' copas':''}</span>`).join('')}</div>`:'<p class="muted" style="margin:4px 0">Definido no fim da temporada.</p>');
+inner+='<h4>Copas</h4>'+(cups.length?cyc(cups).map(n=>row('Ciclo '+n,cups.filter(t=>(t.n||0)===n))).join(''):'<p class="muted" style="margin:4px 0">Nenhuma copa concluída.</p>');
+inner+='<h4>Séries</h4>'+(series.length?cyc(series).map(n=>['A','B'].concat([...new Set(series.map(t=>t.div))].filter(d=>d!=='A'&&d!=='B')).filter(d=>series.some(t=>(t.n||0)===n&&t.div===d)).map(d=>row('Ciclo '+n+' · Série '+d,series.filter(t=>(t.n||0)===n&&t.div===d))).join('')).join(''):'<p class="muted" style="margin:4px 0">Nenhum ciclo encerrado.</p>');
+return `<details class="ty" ${open?'open':''} ontoggle="trToggle(${y},this.open)"><summary>${y}${champ?`<small>🏆 ${esc(champ.name)}</small>`:''}${kings.length?`<small>👑 ${esc(kings.map(k=>k.name).join(', '))}</small>`:''}</summary>${inner}</details>`;
+};
+const byYear='<h3 style="margin-top:22px">📅 Por ano</h3>'+(years.length?years.map(block).join(''):'<p class="muted">Nenhum troféu ainda.</p>');
+
+/* campeões de antes do sistema de troféus */
+const lc=[];
+for(const d of ['A','B']){
+const counts={};
+(db.champions?.[d]||[]).forEach(n=>{counts[n]=(counts[n]||0)+1;});
+Object.entries(counts).forEach(([n,v])=>lc.push(`<p>${ulink(n)} · ${v} título(s) da Série ${d}</p>`));
+}
+const legacy=lc.length?`<details class="ty" ${trState.legacy?'open':''} ontoggle="trToggle('legacy',this.open)"><summary>Campeões anteriores</summary>${lc.join('')}</details>`:'';
+
+const html=hall+byYear+legacy;
+if(html===trHtml)return;
+trHtml=html;
+trophyRoom.innerHTML=html;
+}
+
+async function migrateSeason(){
+if(!canMod()||db.seasonInit)return;
+try{
+const batch=fs.batch();
+Object.entries(db.users).forEach(([id,u])=>{
+if(u.season===undefined)batch.set(fs.doc('users/'+id),{season:u.total||0},{merge:true});
+});
+db.seasonInit=true;
+batch.set(fs.doc('config/main'),configData());
+await batch.commit();
+}catch(e){db.seasonInit=false;}
+}
+
+if(!c||!c.seeds||!c.seeds.includes(id)||c.status==='done')return false;
+c.out=[...new Set([...(c.out||[]),id])];
+c.names={...(c.names||{}),[id]:name||id};
+cupSettle();
+return true;
+}
+
+/* copa do ciclo atual (uma única vez): 8 sorteados, quartas decididas por desempate */
+async function bootstrapCup(){
+if(!canMod()||db.cupBootstrap)return;
+try{
+if(!db.cup||!db.cup.seeds){
+const ids=Object.keys(db.users);
+if(ids.length<8)return;
+for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+const seeds=ids.slice(0,8).sort((a,b)=>{
+const x=db.users[a],y=db.users[b];
+return y.cycle-x.cycle||y.total-x.total;
+});
+db.cup={seeds,r:{},gps:[],status:'running',names:Object.fromEntries(seeds.map(id=>[id,db.users[id].name]))};
+}
+const c=db.cup;
+if(!c.r?.qf&&!(c.gps||[]).length){
+const R={pts:{},cyc:{}};
+c.seeds.forEach(s=>{R.pts[s]=0;R.cyc[s]=db.users[s]?.cycle||0;});
+c.r=c.r||{};
+c.r.qf=R;
+c.gps=[db.cycleGPs[0]??null];
+}
+cupSettle();
+db.cupBootstrap=true;
+await persistConfig();
+}catch(e){db.cupBootstrap=false;}
+}
+
+function renderCup(){
+const c=db.cup;
+if(!c||!c.seeds){
+cupBox.innerHTML='<p class="muted">Ainda não há copa em andamento. A copa de cada ciclo é montada quando o ciclo anterior é encerrado, com os 8 melhores do ranking geral. A primeira copa acontecerá no ciclo seguinte ao atual.</p>';
+return;
+}
+const m=cupCompute(c);
+const gpLbl=i=>{const g=db.gps.find(x=>x.id===c.gps?.[i]);return g?g.name:(i+1)+'º GP da copa';};
+const nm=id=>id?`<span class="seed">${c.seeds.indexOf(id)+1}º</span>${uref(id,c.names?.[id])}${(c.out||[]).includes(id)?' <small class="muted">(expulso)</small>':''}`:'<span class="muted">A definir</span>';
+const side=(id,p,w,e)=>`<div class="side ${w&&id===w?'win':''}"><span>${nm(id)}</span><b>${p==null?'':p+' pts'}${e?` <small class="muted">(desafios ${e>0?'+':''}${e})</small>`:''}</b></div>`;
+const match=(x,label)=>`<div class="match"><small class="muted">${label}</small>${side(x.a,x.pa,x.w,x.ea)}${side(x.b,x.pb,x.w,x.eb)}${x.tie?'<small class="muted">Empate: passou quem estava na frente no ciclo (ou o melhor cabeça de chave).</small>':''}${x.wo?'<small class="muted">Vitória por W.O.: o adversário foi expulso.</small>':''}</div>`;
+let html='';
+if(c.status==='done'&&m.fin.w){
+html+=`<div class="statbox" style="margin-bottom:12px"><p class="muted">CAMPEÃO DA COPA</p><div class="stat">🏆 ${uref(m.fin.w,c.names?.[m.fin.w])}</div></div>`;
+}
+html+='<h3>Quartas de final <small class="muted">· '+gpLbl(0)+'</small></h3>'+m.qf.map((x,i)=>match(x,'Jogo '+(i+1))).join('');
+html+='<h3 style="margin-top:14px">Semifinais <small class="muted">· '+gpLbl(1)+'</small></h3>'+m.sf.map((x,i)=>match(x,'Semifinal '+(i+1))).join('');
+html+='<h3 style="margin-top:14px">Final e 3º lugar <small class="muted">· '+gpLbl(2)+'</small></h3>'+match(m.fin,'Final')+match(m.third,'Disputa de 3º lugar');
+cupBox.innerHTML=html;
+}
+
+/* ============ PILOTOS: TITULAR / RESERVA / FORA DO GRID ============ */
+let drvSig='',drvOpen=false,rsvOpen=true,newCountry='',newTeamsSig='';
+const allTeams=()=>[...new Set([...Object.keys(db.colors||{}),...db.drivers.map(d=>d.team)])].filter(Boolean).sort((a,b)=>a.localeCompare(b));
+function refreshNewDrvTeams(){
+const teams=allTeams();
+const sig=JSON.stringify(teams);
+if(sig!==newTeamsSig){
+const keep=driverTeamSel.value;
+${st==='o'?`<button onclick="removeDrivers([${d.id}])" style="background:#7a1f1f">🗑 Remover</button>`:''}
+</div>`;
+};
+const ts=db.drivers.filter(d=>drvStatus(d)==='t'),rs=db.drivers.filter(d=>drvStatus(d)==='r'),out=db.drivers.filter(d=>drvStatus(d)==='o');
+manageDrivers.innerHTML=
+`<h3 style="margin-top:8px">Titulares (${ts.length})</h3>`+(ts.map(row).join('')||'<p class="muted">Nenhum titular.</p>')+
+`<details ${rsvOpen?'open':''} ontoggle="rsvOpen=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Pilotos reservas (${rs.length})</summary>${rs.map(row).join('')||'<p class="muted">Nenhum reserva cadastrado. Use o seletor de qualquer piloto para torná-lo reserva de uma equipe.</p>'}</details>`+
+(out.length?`<details ${drvOpen?'open':''} ontoggle="drvOpen=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Pilotos sem equipe / fora do grid (${out.length})</summary><p class="muted" style="margin:8px 0">Pilotos fora do grid e sem equipe. Remover apaga o cadastro (use só nos irrelevantes).</p><button onclick="removeOutDrivers()" style="background:#7a1f1f;margin-bottom:6px">🗑 Remover todos os fora do grid (${out.length})</button>${out.map(row).join('')}</details>`:'');
+}
+function editNumber(id){
+if(!canMod())return;
+const d=db.drivers.find(x=>x.id===id);
+if(!d)return;
+const v=prompt('Novo número de '+d.name+':',d.number);
+if(v===null)return;
+const n=Math.round(Number(String(v).replace(',','.')));
+if(!(n>=0&&n<=999))return alert('Informe um número entre 0 e 999.');
+d.number=n;
+persistConfig();
+}
+
+/* muda a função do piloto na hora: titular, reserva (com equipe) ou fora do grid */
+function changeDriverStatus(id,v){
+if(!canMod())return;
+const d=db.drivers.find(x=>x.id===id);
+if(!d)return;
+const cancel=()=>{drvSig='';renderManageDrivers();};
+
+if(v==='nt'||v==='nr'){
+const nm=(prompt('Nome da nova equipe:')||'').trim();
+if(!nm)return cancel();
+const ex=allTeams().find(t=>t.toLowerCase()===nm.toLowerCase());
+const team=ex||nm;
+if(!db.colors[team])db.colors[team]='#888888';
+v=(v==='nt'?'t:':'r:')+team;
+}
+
+if(v==='o'){
+if(drvStatus(d)==='o')return;
+const was=drvStatus(d)==='t'?'titular':'reserva';
+if(!confirm('Tirar '+d.name+' do grid ('+was+')? Os acertos dele continuam guardados e ele pode voltar depois em qualquer função.'+(was==='titular'?' Se já houver palpites nele neste GP, prefira 🔁 Substituir para transferir os palpites a um reserva.':'')))return cancel();
+d.active=false;
+delete d.reserve;
+<div class="swlist">
+${pool.map(x=>`<button class="${x.team===d.team?'same':''}" data-sw="${x.id}">
+<span class="av">${avHtml(x)}</span>
+<span>${esc(x.name)} #${x.number}<small>${esc(x.team)}${x.team===d.team?' · mesma equipe':''}</small></span>
+</button>`).join('')}
+</div>`;
+swapCtx={id,fromReserve};
+swapModal.classList.remove('hidden');
+}
+function closeSwap(){swapModal.classList.add('hidden');swapCtx=null;}
+let swapCtx=null;
+swapBody.addEventListener('click',e=>{
+const b=e.target.closest('button[data-sw]');
+if(!b||!swapCtx)return;
+const other=Number(b.dataset.sw);
+const rid=swapCtx.fromReserve?swapCtx.id:other;
+const tid=swapCtx.fromReserve?other:swapCtx.id;
+doSwap(rid,tid);
+});
+swapModal.addEventListener('click',e=>{if(e.target===swapModal)closeSwap();});
+
+async function doSwap(rid,tid){
+if(!canMod())return;
+const r=db.drivers.find(x=>x.id===rid),t=db.drivers.find(x=>x.id===tid);
+if(!r||!t||drvStatus(r)!=='r'||drvStatus(t)!=='t'){closeSwap();return alert('Substituição inválida.');}
+const g=nextGP();
+const live=g&&g.status!=='completed';
+let move=false;
+if(live)move=confirm('Substituição: '+r.name+' entra no lugar de '+t.name+'.\n\nTransferir os palpites que os jogadores já fizeram em '+t.name+' para '+r.name+' no '+g.name+'?\n\nOK = transferir (mesma posição apostada) · Cancelar = não transferir');
+else if(!confirm('Substituição: '+r.name+' entra no lugar de '+t.name+'. Confirmar?'))return;
+closeSwap();
+await b.commit();
+}catch(e){alert('Não foi possível registrar. Verifique a conexão e as regras do Firestore (coleção newsReactions).');}
+reactBusy[id]=false;
+}
+
+/* ----- aviso de menção (aparece uma vez para quem foi marcado) ----- */
+function pendingMentions(){
+const u=user();
+if(!u)return [];
+const seen=u.seenNews||{};
+return db.news.filter(n=>(n.mentions||[]).some(m=>m.u===me)&&!seen[n.id]).sort((a,b)=>a.created-b.created);
+}
+function checkMentions(){
+if(!mentionModal.classList.contains('hidden'))return false;
+if(!gpDoneModal.classList.contains('hidden')||!reportModal.classList.contains('hidden')||!reqResultModal.classList.contains('hidden'))return false;
+const l=pendingMentions();
+if(!l.length)return false;
+mentionIds=l.map(n=>n.id);
+mentionBody.innerHTML=`
+<h2>📰 Você foi mencionado!</h2>
+<p>${l.length===1?'Saiu uma notícia sobre você:':'Saíram '+l.length+' notícias sobre você:'}</p>
+${l.map(n=>`<div class="prow"><div style="flex:1"><b>${esc(n.title)}</b><br><small class="muted">${fmtDT(n.created)}</small></div></div>`).join('')}
+<button class="primary" onclick="mentionClose(true)" style="margin-top:14px">Ver notícias</button>
+<button onclick="mentionClose(false)" style="margin-top:14px">Fechar</button>`;
+mentionModal.classList.remove('hidden');
+return true;
+}
+async function mentionClose(go){
+mentionModal.classList.add('hidden');
+const patch={};
+mentionIds.forEach(id=>{patch[id]=true;});
+const u=user();
+if(u)u.seenNews={...(u.seenNews||{}),...patch};
+mentionIds=[];
+if(go){showTab('noticias');}
+try{await fs.doc('users/'+me).set({seenNews:patch},{merge:true});}catch(e){}
+}
+
+/* ----- publicar / editar / excluir (só o moderador-chefe) ----- */
+function renderNewsUsers(){
+const us=Object.entries(db.users).map(([id,u])=>[id,u.name]).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+const usig=JSON.stringify(us);
+if(usig===nwUSig)return;
+const keep=new Set([...document.querySelectorAll('#nwUsers input:checked')].map(x=>x.value));
+nwUSig=usig;
+nwUsers.innerHTML=us.map(([id,n])=>`<label class="chk"><input type="checkbox" value="${esc(id)}" ${keep.has(id)?'checked':''}>${esc(n)}</label>`).join('')||'<p class="muted">Nenhum usuário.</p>';
+}
+function renderNewsAdmin(){
+if(!isHead()||!document.getElementById('nwTags'))return;
+renderNewsUsers();
+const {base,extra}=newsFilterTags();
+const ed=editingNews&&db.news.find(n=>n.id===editingNews);
+const edKeys=new Set((ed?.tags||[]).map(t=>t.k));
+const opts=[...base,...extra.filter(x=>edKeys.has(x.k))];
+const sig=JSON.stringify([opts.map(x=>x.k+x.label+x.color),editingNews]);
+if(sig===nwSig)return;
+const keep=new Set([...document.querySelectorAll('#nwTags input:checked')].map(x=>x.value));
+nwSig=sig;
+nwTags.innerHTML=opts.map(x=>`<label class="chk"><input type="checkbox" value="${esc(x.k)}" ${keep.has(x.k)?'checked':''}><i class="dot" style="background:${esc(x.color)};margin:0"></i>${esc(x.label)}${x.old?' <span class="muted">(ex-equipe)</span>':''}</label>`).join('');
+}
+
+function resetNewsForm(){
+editingNews=null;
+nwTitle.value='';nwDesc.value='';nwImg.value='';nwRmImg.checked=false;
+nwRmBox.classList.add('hidden');
+nwMode.textContent='';
+nwBtn.textContent='Publicar notícia';
+nwCancel.classList.add('hidden');
+nwSig='';
+renderNewsAdmin();
+document.querySelectorAll('#nwTags input').forEach(x=>x.checked=false);
+document.querySelectorAll('#nwUsers input').forEach(x=>x.checked=false);
+}
+
+function editNews(id){
+if(!isHead())return;
+const n=db.news.find(x=>x.id===id);
+if(!n)return;
+editingNews=id;
+nwTitle.value=n.title||'';
+nwDesc.value=n.desc||'';
+nwImg.value='';
+nwRmImg.checked=false;
+nwRmBox.classList.toggle('hidden',!n.img);
+nwMode.textContent='Editando: '+n.title+(n.img?' · a foto atual será mantida, a não ser que você escolha outra ou marque para remover.':'');
+nwBtn.textContent='Salvar alterações';
+nwCancel.classList.remove('hidden');
+nwSig='';
+renderNewsAdmin();
+const keys=new Set((n.tags||[]).map(t=>t.k));
+document.querySelectorAll('#nwTags input').forEach(x=>x.checked=keys.has(x.value));
+const mk=new Set((n.mentions||[]).map(m=>m.u));
+document.querySelectorAll('#nwUsers input').forEach(x=>x.checked=mk.has(x.value));
+nwDetails.open=true;
+nwDetails.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+async function publishNews(){
+if(!isHead())return;
+const title=nwTitle.value.trim(),desc=nwDesc.value.trim();
+if(!title)return alert('Escreva o título da notícia.');
+const keys=[...document.querySelectorAll('#nwTags input:checked')].map(x=>x.value);
+const {base,extra}=newsFilterTags();
+const all=[...base,...extra];
+const tags=keys.map(k=>all.find(x=>x.k===k)).filter(Boolean).map(x=>({k:x.k,label:x.label,color:x.color}));
+if(!tags.length)return alert('Marque pelo menos um assunto (por exemplo, F1).');
+const mentions=[...document.querySelectorAll('#nwUsers input:checked')].map(x=>x.value).filter(id=>db.users[id]).map(id=>({u:id,name:db.users[id].name}));
+if(editingNews){
+const ed=db.news.find(n=>n.id===editingNews);
+(ed?.mentions||[]).forEach(m=>{if(!db.users[m.u])mentions.push(m);});
+}
+let img=null;
+const f=nwImg.files[0];
+if(f){
+try{
+img=await shrink(f,800,'jpeg');
+if(img.length>850000)img=await shrink(f,560,'jpeg');
+if(img.length>850000)return alert('Imagem muito pesada. Use uma menor.');
+}catch(e){return alert('Não foi possível ler a imagem.');}
+}
+try{
+if(editingNews){
+const data={title,desc,tags,mentions,edited:Date.now()};
+if(img)data.img=img;
+else if(nwRmImg.checked)data.img=null;
+await fs.doc('news/'+editingNews).set(data,{merge:true});
+resetNewsForm();
+nwDetails.open=false;
+alert('Notícia atualizada!');
+}else{
+await fs.collection('news').doc().set({title,desc,tags,mentions,img:img||null,created:Date.now(),by:me,likes:0,dislikes:0});
+resetNewsForm();
+nwDetails.open=false;
+alert('Notícia publicada!');
+}
+}catch(e){alert('Não foi possível salvar a notícia. Verifique a conexão e as regras do Firestore para a coleção news.');}
+}
+
+async function deleteNews(id){
+if(!isHead())return;
+const n=db.news.find(x=>x.id===id);
+if(!n)return;
+if(!confirm('Excluir a notícia "'+n.title+'" com as curtidas dela?'))return;
+if(editingNews===id)resetNewsForm();
+try{
+const b=fs.batch();
+try{
+const rs=await fs.collection('newsReactions').where('news','==',id).get();
+rs.docs.forEach(d=>b.delete(d.ref));
+}catch(e){}
+b.delete(fs.doc('news/'+id));
+await b.commit();
+}catch(e){alert('Erro ao excluir a notícia.');}
+}
+
+/* renomear/remover equipe: as notícias marcadas continuam com o nome e a cor certos */
+async function retagNews(oldK,tag){
+try{
+const snap=await fs.collection('news').get();
+for(const d of snap.docs){
+const x=d.data(),tags=x.tags||[];
+if(!tags.some(t=>t.k===oldK))continue;
+await fs.doc('news/'+d.id).update({tags:tags.map(t=>t.k===oldK?{...t,...tag}:t)});
+}
+}catch(e){}
+}
+
+rename:{
+icon:'✏️',title:'Mudança de nome',
+describe:r=>`${r.fromName} (@${r.user}) pediu para trocar o nome de exibição no jogo.`,
+details:r=>[['Nome atual',r.data.oldName],['Nome pedido',r.data.newName]],
+async approve(r,batch){
+const id=r.user,u=db.users[id];
+if(!u)return 'Esse jogador não existe mais.';
+const nn=r.data.newName,lo=nn.toLowerCase();
+if(nameTaken(lo,id))return 'Esse nome já está em uso por outro jogador. Recuse o pedido.';
+try{const a=await fs.doc('usernames/'+lo).get();if(a.exists&&a.data().id!==id)return 'Esse nome já está em uso por outro jogador. Recuse o pedido.';}catch(e){}
+batch.set(fs.doc('users/'+id),{name:nn},{merge:true});
+let ch=false;
+(db.trophies||[]).forEach(t=>{if(t.u===id){t.name=nn;ch=true;}});
+if(db.cup&&db.cup.names&&db.cup.names[id]){db.cup.names[id]=nn;ch=true;}
+if(ch)batch.set(fs.doc('config/main'),configData());
+return null;
+},
+async after(r){
+try{
+const id=r.user,u=db.users[id],lo=r.data.newName.toLowerCase(),old=String(r.data.oldName||'').toLowerCase();
+if(lo!==id)await fs.doc('usernames/'+lo).set({id});
+if(old&&old!==id&&old!==lo)await fs.doc('usernames/'+old).delete();
+}catch(e){}
+},
+okMsg:r=>`✅ Seu novo nome foi aprovado! Agora você aparece como “${esc(r.data.newName)}”.`,
+noMsg:()=>'A alteração do seu nome não foi concluída.'
+}
+};
+
+async function submitRequest(type,data){
+await fs.collection('requests').doc().set({type,user:me,fromName:user().name,data:data||{},status:'pending',created:nowMs()});
+}
+
+let reqBusy=false;
+async function reqResolve(id,approve){
+try{
+const batch=fs.batch();
+if(approve&&T&&T.approve){
+const err=await T.approve(r,batch);
+if(err){reqBusy=false;return alert(err);}
+}else if(!approve&&T&&T.deny){await T.deny(r,batch);}
+batch.set(fs.doc('requests/'+id),{status:approve?'approved':'denied',resolved:nowMs(),resolvedBy:me},{merge:true});
+await batch.commit();
+if(approve&&T&&T.after)await T.after(r);
+}catch(e){alert('Erro ao responder a solicitação. Tente novamente.');}
+reqBusy=false;
+}
+
+function renderRequests(force){
+const pend=db.requests.filter(r=>r.status==='pending');
+if(typeof reqTab!=='undefined'&&reqTab)reqTab.textContent='Solicitações'+(isHead()&&pend.length?' ('+pend.length+')':'');
+const root=document.getElementById('reqRoot');
+if(!root||!isHead())return;
+if(!force&&document.getElementById('view-solicitacoes').classList.contains('hidden'))return;
+const card=r=>{
+const T=REQ_TYPES[r.type]||{icon:'📨',title:r.title||'Solicitação',describe:x=>x.body||'',details:()=>[]};
+const st=r.status==='pending'?['pend','Pendente']:r.status==='approved'?['okk','Aprovada']:['nok','Recusada'];
+const det=(T.details?T.details(r):[]).map(d=>`<div><span class="muted">${esc(d[0])}</span><b>${esc(d[1])}</b></div>`).join('');
+return `<div class="rq ${r.status}">
+<div class="rq-h"><span class="rq-ic">${T.icon}</span><div><b>${esc(T.title)}</b><br><small class="muted">De: ${esc(r.fromName||r.user)} (@${esc(r.user)}) · ${fmtDT(r.created)}</small></div><span class="badge ${st[0]}">${st[1]}</span></div>
+<p class="rq-b">${esc(T.describe(r))}</p>
+${det?`<div class="rq-d">${det}</div>`:''}
+${r.status==='pending'?`<div class="rq-a"><button class="primary" onclick="reqResolve('${r.id}',true)">Aprovar</button><button onclick="reqResolve('${r.id}',false)">Recusar</button></div>`:`<small class="muted">Respondida em ${fmtDT(r.resolved||r.created)}</small> <button class="rx" onclick="reqRemove('${r.id}')">🗑 Remover</button>`}
+</div>`;
+};
+const done=db.requests.filter(r=>r.status!=='pending').sort((a,b)=>(b.resolved||0)-(a.resolved||0)).slice(0,20);
+const html=`<div class="panel"><h2>📥 Solicitações</h2><p class="muted">Caixa de entrada: pedidos dos jogadores que dependem da sua decisão.</p></div>
+<h3>Pendentes (${pend.length})</h3>${pend.length?[...pend].sort((a,b)=>b.created-a.created).map(card).join(''):'<div class="panel"><p class="muted">Nenhuma solicitação pendente. 🎉</p></div>'}
+${done.length?`<h3 style="margin-top:20px">Respondidas</h3><button onclick="reqRemove(db.requests.filter(r=>r.status!=='pending').map(r=>r.id))" style="margin-bottom:12px">🗑 Remover todas as respondidas</button>${done.map(card).join('')}`:''}`;
+return true;
+}
+async function reqResultClose(){
+reqResultModal.classList.add('hidden');
+const patch={};
+reqIds.forEach(id=>{patch[id]=true;});
+const u=user();
+if(u)u.seenReq={...(u.seenReq||{}),...patch};
+reqIds=[];
+try{await fs.doc('users/'+me).set({seenReq:patch},{merge:true});}catch(e){}
+showQueue();
+}
+
+/* ----- aba Perfil ----- */
+async function requestRename(){
+const n=cleanName(document.getElementById('pfName').value);
+if(!nameOk(n))return alert(NAME_MSG);
+const u=user();
+if(n===u.name)return alert('Esse já é o seu nome.');
+if(nameTaken(n.toLowerCase(),me))return alert('Esse nome já está em uso. Escolha outro.');
+if(db.requests.some(r=>r.user===me&&r.type==='rename'&&r.status==='pending'))return;
+try{
+await submitRequest('rename',{oldName:u.name,newName:n});
+{const pe=document.getElementById('pfName');if(pe)pe.value='';}
+alert('Pedido enviado. A alteração pode demorar algum tempo.');
+}catch(e){
+console.error(e);
+await new Promise(r=>setTimeout(r,1500));
+if(db.requests.some(r=>r.user===me&&r.type==='rename'&&r.status==='pending')){
+{const pe=document.getElementById('pfName');if(pe)pe.value='';}
+alert('Pedido enviado. A alteração pode demorar algum tempo.');
+}
+}
+}
+async function changePassword(){
+const u=user();
+if(pwWait(u)>0&&!isHead())return alert('Ainda não é possível trocar a senha.');
+const cur=document.getElementById('pfCur').value,nw=document.getElementById('pfNew').value,nw2=document.getElementById('pfNew2').value;
+if(!cur||!nw)return alert('Preencha a senha atual e a nova senha.');
+if(nw.length<6)return alert('A nova senha precisa ter pelo menos 6 caracteres.');
+if(nw!==nw2)return alert('A confirmação não bate com a nova senha.');
+if(await hashPw(me,cur)!==u.hash)return alert('Senha atual incorreta.');
+}
+function renderPerfil(force){
+const root=document.getElementById('perfilRoot');
+if(!root||!user())return;
+if(!force&&document.getElementById('view-perfil').classList.contains('hidden'))return;
+const u=user();
+const pend=db.requests.find(r=>r.user===me&&r.type==='rename'&&r.status==='pending');
+const wait=pwWait(u);
+const canPw=wait<=0||isHead();
+const nextPw=nowMs()+wait;
+const html=`<div class="panel"><h2>👤 Perfil</h2>
+<p style="margin:4px 0">Nome no jogo: <b>${esc(u.name)}</b></p>
+<p class="muted" style="margin:4px 0">Usuário de login: <b>${esc(me)}</b> · Conta criada em ${u.created?new Date(u.created).toLocaleDateString('pt-BR'):'—'}</p></div>
+<div class="panel"><h3 style="margin-top:0">✏️ Nome</h3>
+${pend?`<p class="muted">Sua alteração para “${esc(pend.data.newName)}” está em análise. Pode demorar algum tempo.</p>`:`<label>Novo nome</label><input id="pfName" maxlength="20" placeholder="Como você quer aparecer" autocomplete="off"><button class="primary" onclick="requestRename()">Alterar nome</button>`}</div>
+<div class="panel"><h3 style="margin-top:0">🔑 Senha</h3>
+${canPw?`<label>Senha atual</label><input id="pfCur" type="password" autocomplete="current-password"><label>Nova senha</label><input id="pfNew" type="password" autocomplete="new-password"><label>Repita a nova senha</label><input id="pfNew2" type="password" autocomplete="new-password"><button class="primary" onclick="changePassword()">Trocar senha</button>`:`<p class="muted">Você poderá trocar a senha em ${fmtDT(nextPw)}.</p>`}</div>`;
+const keep={};
+root.querySelectorAll('input').forEach(i=>{keep[i.id]=i.value;});
+if(html===pfHtml)return;
+pfHtml=html;
+root.innerHTML=html;
+root.querySelectorAll('input').forEach(i=>{if(keep[i.id]!==undefined)i.value=keep[i.id];});
+}
+
+/* ============ COMPARAR ============ */
+const CP_COL=['#ff5a52','#4d94ff','#37c98b','#f0b429'];
+let cmp={sel:[],mode:'all',year:null,cyc:'',from:'',to:'',line:'cum',ch:true};
+let cmpHtml='',cmpBets={},cmpBetsOn=false;
+
+/* todas as corridas conhecidas (inclusive as já excluídas, guardadas no arquivo) */
+function cmpUniverse(){
+const m=new Map();
+(db.gpArchive||[]).forEach(g=>m.set(g.id,{id:g.id,name:g.name,circuit:g.circuit,country:g.country||null,date:g.date||null}));
+db.gps.filter(g=>g.status==='completed').forEach(g=>m.set(g.id,{id:g.id,name:g.name,circuit:g.circuit,country:g.country||null,date:g.date||null}));
+Object.values(db.users).forEach(u=>{
+Object.keys(u.gpPoints||{}).forEach(k=>{const id=Number(k);if(!m.has(id))m.set(id,{id,name:'GP '+id,circuit:'GP '+id,country:null,date:null});});
+(u.cycleReports||[]).forEach(r=>(r.gps||[]).forEach(g=>{
+const x=m.get(g.id);
+if(!x)return;
+if(!x.country&&g.country)x.country=g.country;
+if(x.name==='GP '+g.id&&g.name){x.name=g.name;x.circuit=g.circuit||g.name;}
+}));
+});
+return m;
+const y=db.cycleYear||db.seasonYear||2026;
+return y+'-'+((db.cycleCounts?.[y]||0)+1);
+}
+/* desafios resolvidos de um jogador dentro do período escolhido */
+function cmpCh(u){
+const all=Object.entries(u.chPoints||{}),meta=u.chMeta||{};
+/* desafios antigos, sem data gravada: se todos cabem no primeiro ciclo encerrado, são dele */
+const first=(u.cycleReports||[])[0];
+const old=first&&first.chAll&&first.chAll.a===all.filter(([id])=>!meta[id]).length?first:null;
+const items=all.filter(([id])=>{
+const m=meta[id],c=db.challenges.find(x=>x.id===id);
+const t=m?.t||c?.created;
+if(cmp.mode==='season')return (m?.y||old?.year||(t?new Date(t).getFullYear():null))===cmp.year;
+if(cmp.mode==='cycle')return (m?.k||old?.k)===(cmp.cyc==='cur'?curCycleKey():cmp.cyc);
+if(cmp.mode==='dates')return !!t&&(!cmp.from||dayKey(t)>=cmp.from)&&(!cmp.to||dayKey(t)<=cmp.to);
+return true;
+});
+const w=items.filter(x=>x[1]>0).length,pts=items.reduce((t,x)=>t+x[1],0);
+return {map:Object.fromEntries(items),a:items.length,w,pts,rate:items.length?w/items.length*100:0,perHit:w?pts/w:0};
+}
+/* pontos que não vieram de corrida nem de desafio, deduzidos do total do período */
+function cmpOther(u,races,chPts){
+let tot=null;
+if(cmp.mode==='all')tot=u.total||0;
+else if(cmp.mode==='season'){
+if(cmp.year===(db.seasonYear||2026))tot=S(u);
+else{const r=(u.seasonReports||[]).find(x=>x.year===cmp.year);tot=r?r.pts:null;}
+}else if(cmp.mode==='cycle'){
+if(cmp.cyc==='cur')tot=u.cycle||0;
+else{const r=(u.cycleReports||[]).find(x=>x.k===cmp.cyc);tot=r?r.cyc:null;}
+}else return (u.adjLog||[]).filter(a=>(!cmp.from||dayKey(a.t)>=cmp.from)&&(!cmp.to||dayKey(a.t)<=cmp.to)).reduce((t,a)=>t+a.p,0);
+return tot==null?0:tot-races-chPts;
+}
+/* confrontos de copa: guardados no encerramento do ciclo; os antigos são reconstruídos (final e 3º lugar) */
+function cmpCupMatches(uni,cycles){
+const all=[],have=new Set();
+(db.cupHistory||[]).forEach(h=>{have.add(h.k);h.m.forEach(([a,b,w,g])=>all.push({k:h.k,a,b,w,g}));});
+const c=db.cup;
+if(c&&c.seeds){
+const k=c.label?c.label.year+'-'+c.label.n:curCycleKey(),m=cupCompute(c);
+if(!have.has(k)){have.add(k);[...m.qf.map(x=>[x,'qf']),...m.sf.map(x=>[x,'sf']),[m.fin,'fin'],[m.third,'third']].forEach(([x,g])=>{if(x.a&&x.b&&x.w&&!x.wo)all.push({k,a:x.a,b:x.b,w:x.w,g});});}
+}
+const pl={};
+Object.entries(db.users).forEach(([id,u])=>(u.cycleReports||[]).forEach(r=>{if(r.cup&&r.cup.place)(pl[r.k]=pl[r.k]||{})[r.cup.place]=id;}));
+Object.entries(pl).forEach(([k,p])=>{
+if(have.has(k))return;
+if(p[1]&&p[2])all.push({k,a:p[1],b:p[2],w:p[1],g:'fin'});
+if(p[3]&&p[4])all.push({k,a:p[3],b:p[4],w:p[3],g:'third'});
+});
+const dateOf=k=>{
+const cy=cycles.find(x=>x.key===k),ids=cy?[...cy.ids]:(k===curCycleKey()?db.cycleGPs:[]);
+return ids.map(i=>uni.get(i)?.date).filter(Boolean).sort().pop()||'';
+};
+return all.filter(x=>{
+if(cmp.mode==='season')return parseInt(x.k)===cmp.year;
+if(cmp.mode==='cycle')return x.k===(cmp.cyc==='cur'?curCycleKey():cmp.cyc);
+if(cmp.mode==='dates'){const d=dateOf(x.k);return !!d&&(!cmp.from||d>=cmp.from)&&(!cmp.to||d<=cmp.to);}
+return true;
+}).sort((a,b)=>b.k.localeCompare(a.k,undefined,{numeric:true}));
+}
+function cmpGps(uni,cycles){
+let list=[...uni.values()].filter(g=>Object.values(db.users).some(u=>u.gpPoints&&u.gpPoints[g.id]!=null));
+if(cmp.mode==='season'){
+const ids=new Set();
+cycles.filter(c=>c.year===cmp.year).forEach(c=>c.ids.forEach(i=>ids.add(i)));
+list=list.filter(g=>ids.has(g.id)||(g.date&&yearOf(g.date)===cmp.year));
+}else if(cmp.mode==='cycle'){
+const c=cycles.find(x=>x.key===cmp.cyc);
+list=c?list.filter(g=>c.ids.has(g.id)):[];
+}else if(cmp.mode==='dates'){
+list=list.filter(g=>g.date&&(!cmp.from||g.date>=cmp.from)&&(!cmp.to||g.date<=cmp.to));
+}
+return list.sort((a,b)=>String(a.date||'0').localeCompare(String(b.date||'0'))||a.id-b.id);
+}
+function cmpStats(u,gps,scores){
+const pts=gps.map(g=>u.gpPoints?.[g.id]??null);
+const played=pts.filter(x=>x!=null);
+const total=played.reduce((a,b)=>a+b,0);
+let best=null,worst=null,hits=0,wins=0,pod=0,streak=0,cur=0;
+gps.forEach((g,i)=>{
+const p=pts[i];
+if(p==null){cur=0;return;}
+cur++;streak=Math.max(streak,cur);
+if(!best||p>best.p)best={p,g};
+if(!worst||p<worst.p)worst={p,g};
+hits+=(u.gpHits?.[g.id]||[]).length;
+const arr=scores[g.id]||[];
+const mx=Math.max(0,...arr);
+if(p>0&&p===mx)wins++;
+if(p>0&&1+arr.filter(x=>x>p).length<=3)pod++;
+});
+const n=played.length;
+return {pts,played:n,total,avg:n?total/n:0,best,worst,bestp:best?best.p:0,worstp:worst?worst.p:0,hits,hitsPer:n?hits/n:0,wins,pod,streak,part:gps.length?n/gps.length*100:0};
+}
+function cmpH2H(sel,gps,st){
+const w={};sel.forEach(id=>{w[id]=0;});
+let ties=0,games=0;
+gps.forEach((g,i)=>{
+const row=sel.map(id=>({id,p:st[id].pts[i]})).filter(x=>x.p!=null);
+if(row.length<2)return;
+games++;
+const mx=Math.max(...row.map(x=>x.p));
+const top=row.filter(x=>x.p===mx);
+if(top.length===1)w[top[0].id]++;else ties++;
+});
+return {w,ties,games};
+}
+const cmpNiceTop=mx=>{const raw=mx/4;const pw=Math.pow(10,Math.floor(Math.log10(raw||1)));const f=raw/pw;return (f<=1?1:f<=2?2:f<=5?5:10)*pw*4;};
+
+function cmpLine(sel,gps,st,mode,users){
+const W=360,H=220,pl=38,pr=14,pt=16,flags=gps.length<=12,pb=flags?46:30,n=gps.length;
+const series=sel.map(id=>{let s=0;return st[id].pts.map(p=>{if(mode==='cum'){s+=p||0;return s;}return p;});});
+const mx=Math.max(1,...series.flat().filter(v=>v!=null));
+const top=cmpNiceTop(mx);
+const x=i=>pl+(n===1?(W-pl-pr)/2:i*(W-pl-pr)/(n-1));
+const y=v=>pt+(H-pt-pb)*(1-v/top);
+let g='';
+for(let k=0;k<=4;k++){const v=top/4*k,yy=y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="#29364b"/><text x="${pl-6}" y="${yy+4}" text-anchor="end" fill="#9eacc0" font-size="10">${Math.round(v)}</text>`;}
+gps.forEach((gp,i)=>{
+const xx=x(i);
+if(flags){
+if(gp.country)g+=`<image href="https://flagcdn.com/w40/${esc(String(gp.country).toLowerCase())}.png" x="${xx-8}" y="${H-pb+8}" width="16" height="11" preserveAspectRatio="xMidYMid slice"/>`;
+g+=`<text x="${xx}" y="${H-pb+34}" text-anchor="middle" fill="#9eacc0" font-size="10">${i+1}</text>`;
+}else if(i%Math.ceil(n/10)===0||i===n-1){
+g+=`<text x="${xx}" y="${H-pb+16}" text-anchor="middle" fill="#9eacc0" font-size="10">${i+1}</text>`;
+}
+});
+series.forEach((s,si)=>{
+const c=CP_COL[si];let d='',pen=false;
+s.forEach((v,i)=>{if(v==null){pen=false;return;}d+=(pen?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1);pen=true;});
+g+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+s.forEach((v,i)=>{
+const p=st[sel[si]].pts[i];
+if(p==null)return;
+g+=`<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.5" fill="${c}" stroke="#0b1220" stroke-width="1.5"><title>${esc(users[sel[si]].name)} · ${esc(gps[i].circuit||gps[i].name)}: ${p} pts${mode==='cum'?' (acumulado '+v+')':''}</title></circle>`;
+});
+});
+return `<svg viewBox="0 0 ${W} ${H}" class="cp-svg">${g}</svg>`;
+}
+function cmpRadar(sel,st,league){
+const axes=[['Pontos','total'],['Média','avg'],['Presença','part'],['Acertos','hits'],['Vitórias','wins'],['Pódios','pod']];
+const W=340,H=290,cx=170,cy=150,R=90,N=axes.length;
+const P=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/N;return [cx+Math.cos(a)*r,cy+Math.sin(a)*r];};
+const f=p=>p.map(v=>v.toFixed(1)).join(',');
+function renderCompare(force){
+const root=document.getElementById('cmpRoot');
+if(!root||!user())return;
+if(!force&&document.getElementById('view-comparar').classList.contains('hidden'))return;
+const users=db.users,ids=Object.keys(users);
+cmp.sel=cmp.sel.filter(id=>users[id]);
+if(!cmp.sel.length){
+cmp.sel=[me];
+const other=ids.filter(i=>i!==me).sort((a,b)=>(users[b].total||0)-(users[a].total||0))[0];
+if(other)cmp.sel.push(other);
+}
+const sel=cmp.sel;
+const uni=cmpUniverse(),cycles=cmpCycles();
+const years=[...new Set([db.seasonYear||2026,...[...uni.values()].map(g=>g.date?yearOf(g.date):null).filter(Boolean),...cycles.map(c=>c.year).filter(Boolean)])].sort((a,b)=>b-a);
+if(!cmp.year||!years.includes(cmp.year))cmp.year=years[0];
+if(!cmp.cyc||!cycles.some(c=>c.key===cmp.cyc))cmp.cyc=cycles[0]?cycles[0].key:'';
+const gps=cmpGps(uni,cycles);
+const gset=new Set(gps.map(g=>g.id));
+const scores={};
+gps.forEach(g=>{scores[g.id]=ids.map(i=>users[i].gpPoints?.[g.id]).filter(v=>v!=null);});
+const st={};
+ids.forEach(id=>{const x=st[id]=cmpStats(users[id],gps,scores);x.ch=cmpCh(users[id]);x.races=x.total;x.other=cmpOther(users[id],x.races,x.ch.pts);x.oc=x.ch.pts+x.other;if(cmp.ch)x.total+=x.oc;});
+const league={};
+['total','avg','part','hits','wins','pod'].forEach(k=>{league[k]=Math.max(0,...ids.map(i=>st[i][k]));});
+const fmt1=v=>v.toFixed(1).replace('.',',');
+const mrow=(label,vals,f)=>{
+const mx=Math.max(0,...vals);
+const lead=v=>mx>0&&v===mx&&vals.filter(x=>x===mx).length<vals.length;
+return `<div class="cp-m"><div class="cp-ml">${label}</div>${sel.map((id,i)=>`<div class="cp-mr"><span style="color:${CP_COL[i]}">${esc(users[id].name)}</span><div class="cp-bw"><i style="width:${mx>0?Math.round(vals[i]/mx*100):0}%;background:${CP_COL[i]}"></i></div><b class="${lead(vals[i])?'lead':''}">${f?f(vals[i],i):vals[i]}</b></div>`).join('')}</div>`;
+};
+
+/* 1) quem comparar */
+const sorted=[...ids].sort((a,b)=>String(users[a].name).localeCompare(String(users[b].name)));
+let html=`<div class="panel"><h2>⚖️ Comparar jogadores</h2><p class="muted">Escolha até 4 jogadores. As cores valem para todos os gráficos.</p>
+<div class="cp-chips">${sorted.map(id=>{const i=sel.indexOf(id);return `<button class="cp-chip ${i>=0?'on':''}" style="${i>=0?'border-color:'+CP_COL[i]:''}" onclick="cmpToggle('${id}')"><i class="dot" style="background:${i>=0?CP_COL[i]:'#29364b'};margin:0"></i>${esc(users[id].name)}</button>`;}).join('')}</div></div>`;
+
+/* 2) período */
+const modes=[['all','Tudo (all-time)'],['season','Temporada'],['cycle','Ciclo'],['dates','Datas']];
+html+=`<div class="panel"><h3 style="margin-top:0">Período</h3><div class="cp-seg">${modes.map(m=>`<button class="${cmp.mode===m[0]?'on':''}" onclick="cmpSet('mode','${m[0]}')">${m[1]}</button>`).join('')}</div>`;
+if(cmp.mode==='season')html+=`<select onchange="cmpSet('year',Number(this.value))" style="margin-top:10px">${years.map(y=>`<option value="${y}" ${y===cmp.year?'selected':''}>Temporada ${y}</option>`).join('')}</select>`;
+const m1=s.p1[0]?s.p1[0].n:1,m2=s.pod[0]?s.pod[0].n:1;
+return `<div>${head}<p class="muted" style="margin:4px 0">${s.n} corrida${s.n===1?'':'s'} analisada${s.n===1?'':'s'} · acertou o vencedor em ${s.winHit} · pódio completo em ${s.podFull}</p><small class="muted">Mais apostado para vencer</small>${s.p1.map(x=>cmpDrvRow(x.d,x.n,m1,CP_COL[i])).join('')}<small class="muted">Mais usado no pódio</small>${s.pod.map(x=>cmpDrvRow(x.d,x.n,m2,CP_COL[i])).join('')}</div>`;
+}).join('')}</div><button onclick="cmpLoadBets()" style="margin-top:12px">Atualizar palpites</button>`;
+html+=`<div class="panel"><h3 style="margin-top:0">🧠 Palpites favoritos</h3>${bh}</div>`;
+}
+
+/* confrontos de copa entre os escolhidos */
+const cm=cmpCupMatches(uni,cycles).filter(x=>sel.includes(x.a)&&sel.includes(x.b));
+const GN={qf:'Quartas',sf:'Semifinal',fin:'Final',third:'3º lugar'};
+html+=`<div class="panel" style="margin-top:16px"><h3 style="margin-top:0">🏆 Confrontos na copa</h3>`+(cm.length?
+mrow('Confrontos vencidos',sel.map(id=>cm.filter(x=>x.w===id).length))+
+mrow('Confrontos perdidos',sel.map(id=>cm.filter(x=>x.w!==id&&(x.a===id||x.b===id)).length))+
+cm.map(x=>{const l=x.w===x.a?x.b:x.a,[y,n]=x.k.split('-'),i=sel.indexOf(x.w);return `<p style="margin:6px 0"><small class="muted">${GN[x.g]} · Ciclo ${n} de ${y}</small><br><b style="color:${CP_COL[i]}">${esc(users[x.w].name)}</b> venceu ${esc(users[l].name)}</p>`;}).join('')
+:'<p class="muted">Nenhum confronto de copa entre os escolhidos nesse período.</p>')+'</div>';
+
+/* desafios no período */
+const alone=sel.map(id=>Object.entries(st[id].ch.map).filter(([c,v])=>{const o=sel.filter(x=>x!==id&&c in st[x].ch.map);return v>0&&o.length&&o.every(x=>!(st[x].ch.map[c]>0));}).length);
+html+=`<div class="panel" style="margin-top:16px"><h3 style="margin-top:0">🎲 Desafios ou outros</h3>`+(sel.some(i=>st[i].ch.a||st[i].other)?
+mrow('Pontos em desafios ou outros',sel.map(i=>st[i].oc))+
+mrow('Desafios respondidos',sel.map(i=>st[i].ch.a))+
+mrow('Desafios acertados',sel.map(i=>st[i].ch.w))+
+mrow('Aproveitamento',sel.map(i=>st[i].ch.rate),v=>Math.round(v)+'%')+
+mrow('Média de pontos por acerto',sel.map(i=>st[i].ch.perHit),v=>fmt1(v))+
+(sel.length>1?mrow('Acertou e os outros erraram',alone):'')+
+mrow('Parte dos pontos que veio de desafios ou outros',sel.map(i=>{const t=st[i].races+st[i].oc;return t>0?st[i].oc/t*100:0;}),v=>Math.round(v)+'%')
+:'<p class="muted">Nada em desafios ou outros nesse período.</p>')+`<p class="muted" style="margin:0;font-size:12px">Só entram desafios já resolvidos. Os gráficos corrida a corrida mostram apenas as corridas.</p></div>`;
+
+/* 10) história (não muda com o período) */
+html+=`<div class="panel"><h3 style="margin-top:0">🏛️ Na história</h3><p class="muted">Estes números não dependem do período escolhido.</p>`+
+mrow('Pontos totais',sel.map(i=>users[i].total||0))+
+mrow('Títulos',sel.map(i=>titleBreakdown(i).total))+
+mrow('Copas disputadas',sel.map(i=>cupEditions(i)))+
+mrow('Desafios acertados',sel.map(i=>chCount(users[i]).w),(v,i)=>v+' de '+chCount(users[sel[i]]).a)+
+mrow('GPs apostados',sel.map(i=>(users[i].betGps||[1]).length))+
+`<p class="muted" style="margin:0">${sel.map((id,i)=>`<span style="color:${CP_COL[i]}">${esc(users[id].name)}</span>: ${esc(titleBreakdown(id).text||'sem títulos')}`).join(' · ')}</p></div>`;
+
+if(html===cmpHtml)return;
+cmpHtml=html;
+function renderAlts(){
+const root=document.getElementById('altList');
+if(!root||!user())return;
+const list=[...db.alts].sort((a,b)=>(b.created||0)-(a.created||0));
+const sig=JSON.stringify([me,list.map(a=>[a.id,altState(a),a.title,a.desc,a.pts,a.result,a.options.map(altLbl)]),db.altAnswers,user().altPoints||{}]);
+if(sig===altSig)return;
+altSig=sig;
+root.innerHTML=list.length?list.map(a=>{
+const st=altBadge(a),open=altState(a)==='open',res=a.status==='resolved',saved=db.altAnswers[a.id];
+const mine=user().altPoints?.[a.id];
+let msg='';
+if(open)msg=saved?'Seu palpite está salvo. Você pode mudar até o encerramento.':'Escolha e salve seu palpite.';
+else if(!res)msg=saved?'Apostas encerradas. Aguardando o resultado.':'Apostas encerradas. Você não apostou.';
+else msg=saved?'Você fez '+(mine||0)+' pts.':'Você não apostou.';
+const resTxt=res&&a.result?`<p class="muted">Resultado: ${a.result.map((k,i)=>(i+1)+'º '+esc(altLbl(a.options.find(o=>o.k===k)||{label:'—'}))).join(' · ')}</p>`:'';
+return `<div class="panel" data-altcard="${a.id}">
+<span class="badge ${st[0]}">${st[1]}</span>
+<h3>${esc(a.title)}</h3>
+${a.desc?`<p class="muted">${esc(a.desc)}</p>`:''}
+<p class="muted" style="font-size:13px">Pontos: ${altPtsLine(a)}</p>
+${a.pts.map((_,i)=>`<div class="driver-row bet-row"><b>${i+1}º</b><span class="av" id="alav_${a.id}_${i+1}"></span><select data-alt="${a.id}" data-pos="${i+1}" ${open?'':'disabled'}><option value="">Escolher</option>${altOptHtml(a,'')}</select></div>`).join('')}
+${resTxt}
+${open?`<button class="primary" onclick="saveAlt('${a.id}')" style="margin-top:12px">Salvar palpite</button>`:''}
+<p>${msg}</p>
+</div>`;
+}).join(''):'<div class="panel"><p class="muted">Nenhum palpite alternativo por enquanto.</p></div>';
+list.forEach(a=>altRefresh(a.id));
+}
+function altRefresh(id){
+const a=db.alts.find(x=>x.id===id);
+if(!a)return;
+const open=altState(a)==='open';
+if(open&&!altDraft[id])altDraft[id]={...(db.altAnswers[id]||{})};
+const src=open?altDraft[id]:(db.altAnswers[id]||{});
+const sels=[...document.querySelectorAll('select[data-alt="'+id+'"]')];
+const chosen=new Set(sels.map(x=>src[x.dataset.pos]).filter(Boolean));
+sels.forEach(x=>{
+const v=src[x.dataset.pos]||'';
+x.value=v;
+const ts=new Date(v).getTime();
+if(!(ts>nowMs()))return alert('Esse horário já passou. Escolha um horário futuro.');
+try{await fs.doc('challenges/'+id).update({closeAt:ts});}catch(e){alert('Erro ao salvar o horário.');}
+}
+async function clearAltCloseAt(id){
+if(!isHead())return;
+try{await fs.doc('challenges/'+id).update({closeAt:null});}catch(e){alert('Erro ao remover o horário.');}
+}
+async function setAltStatus(id,status){
+if(!isHead())return;
+const a=db.alts.find(x=>x.id===id);
+const upd={status};
+if(status==='open'&&a&&a.closeAt&&a.closeAt<=nowMs())upd.closeAt=null;
+try{await fs.doc('challenges/'+id).update(upd);}catch(e){alert('Erro ao atualizar.');}
+}
+async function resolveAlt(id){
+if(!isHead())return;
+const a=db.alts.find(x=>x.id===id);
+if(!a)return;
+const res=[...document.querySelectorAll('select[data-alres="'+id+'"]')].sort((x,y)=>x.dataset.pos-y.dataset.pos).map(x=>x.value);
+if(res.some(v=>!v)||new Set(res).size!==res.length)return alert('Informe todas as posições sem repetir.');
+if(a.status==='resolved'&&!confirm('Este palpite já foi resolvido. Corrigir e recalcular os pontos?'))return;
+try{
+const snap=await fs.collection('answers').where('ch','==',id).get();
+const batch=fs.batch();
+let cupChanged=false;
+snap.docs.forEach(doc=>{
+const x=doc.data(),u=db.users[x.user];
+if(!u)return;
+let pts=0;
+res.forEach((k,i)=>{if(x.pick&&x.pick[i+1]===k)pts+=a.pts[i]||0;});
+const diff=pts-(u.altPoints?.[id]||0);
+if(cupAddChallenge(x.user,diff))cupChanged=true;
+batch.set(fs.doc('users/'+x.user),{total:inc(diff),cycle:inc(diff),season:seasonDelta(u,diff),altPoints:{[id]:pts}},{merge:true});
+});
+if(cupChanged)batch.set(fs.doc('config/main'),configData());
+batch.update(fs.doc('challenges/'+id),{status:'resolved',result:res});
+await batch.commit();
+alert('Resultado salvo e pontos distribuídos!');
+}catch(e){alert('Erro ao salvar o resultado.');}
+}
+async function deleteAlts(ids){
+if(!isHead()||!ids.length)return;
+if(!confirm('Excluir '+(ids.length===1?'este palpite':ids.length+' palpites')+'? Os pontos já distribuídos continuam valendo.'))return;
+try{
+const batch=fs.batch();
+for(const id of ids){
+const snap=await fs.collection('answers').where('ch','==',id).get();
+snap.docs.forEach(d=>batch.delete(d.ref));
+batch.delete(fs.doc('challenges/'+id));
+}
+await batch.commit();
+}catch(e){alert('Erro ao excluir. Tente novamente.');}
+}
+function deleteResolvedAlts(){deleteAlts(db.alts.filter(a=>a.status==='resolved').map(a=>a.id));}
+
+/* ============ TÍTULO DA TELA DE LOGIN (editor do moderador-chefe) ============ */
+let loginPre=null,lsFilled=false;
+const LS_FONTS=[
+{k:'sys',n:'Padrão do sistema',css:"system-ui,Arial,sans-serif"},
+{k:'imp',n:'Impact',css:"Impact,'Arial Narrow Bold',sans-serif"},
+{k:'blk',n:'Arial Black',css:"'Arial Black',Gadget,sans-serif"},
+{k:'geo',n:'Georgia',css:"Georgia,serif"},
+{k:'tre',n:'Trebuchet',css:"'Trebuchet MS',sans-serif"},
+{k:'cou',n:'Courier',css:"'Courier New',monospace"},
+{k:'cur',n:'Cursiva',css:"'Brush Script MT','Segoe Script',cursive"},
+{k:'orb',n:'Orbitron',css:"'Orbitron',sans-serif",g:'Orbitron'},
+{k:'beb',n:'Bebas Neue',css:"'Bebas Neue',Impact,sans-serif",g:'Bebas Neue'},
+if(!isHead()||lsFilled||!document.getElementById('lsFont'))return;
+lsFilled=true;
+lsFont.innerHTML=LS_FONTS.map(f=>`<option value="${f.k}">${f.n}</option>`).join('');
+lsPresets.innerHTML=LS_PRESETS.map((p,i)=>`<button data-lsp="${i}" style="background:linear-gradient(90deg,${p[1].join(',')});color:#000;text-shadow:0 0 3px #fff">${p[0]}</button>`).join('');
+lsPresets.onclick=e=>{const b=e.target.closest('[data-lsp]');if(!b)return;const c=LS_PRESETS[b.dataset.lsp][1];lsG0.value=c[0];lsG1.value=c[1];lsG2.value=c[2];lsChange();};
+lsFill(lsSaved());
+}
+async function lsSave(){
+if(!isHead())return;
+try{await fs.doc('photos/loginstyle').set({img:JSON.stringify(lsRead())});alert('Título salvo!');}
+catch(e){alert('Não foi possível salvar.');}
+}
+async function lsReset(){
+if(!isHead()||!confirm('Voltar ao título original?'))return;
+try{await fs.doc('photos/loginstyle').delete();loginPre=null;lsFill(lsClean(null));}
+catch(e){alert('Erro ao restaurar.');}
+}
+
+/* ============ início ============ */
+loginPass.addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+newPass.addEventListener('keydown',e=>{if(e.key==='Enter')register();});
+
+(function init(){
+try{
+firebase.initializeApp(FIREBASE_CONFIG);
+fs=firebase.firestore();
+}catch(e){
+console.error(e);
+authMsg.textContent='Não foi possível conectar ao banco de dados: '+(e&&e.message?e.message:e);
+return;
+}
+applyLoginTitle();
+fs.doc('photos/loginstyle').get().then(d=>{if(d.exists&&d.data().img){loginPre=d.data().img;applyLoginTitle();}}).catch(()=>{});
+autoLogin();
+})();
+setInterval(tickDeadlines,5000);
+document.addEventListener('visibilitychange',tickDeadlines);
+window.__booted=true;
+</script>
+</body>
+</html>
